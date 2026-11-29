@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 import importlib.util
+import math
 import os
 import re 
 import threading 
@@ -186,6 +187,12 @@ class VideoDownloader:
                 try:
                     percent = downloaded / total if total else None
                 except (TypeError, ValueError):
+                    percent = None
+                if percent is not None and not math.isfinite(percent):
+                    # A NaN total (or downloaded) slips past the clamp
+                    # below -- min(1.0, nan) is 1.0 -- so the bar jumped
+                    # to 100% mid-download. A non-finite ratio is not
+                    # a measurement; report no percent instead.
                     percent = None
                 if percent is not None:
                     percent = max(0.0, min(1.0, percent))

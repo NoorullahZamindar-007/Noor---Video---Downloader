@@ -255,3 +255,25 @@ def test_reel_media_redirect_off_cdn_is_refused(monkeypatch, tmp_path):
 
     assert "redirected" in output.text
     assert list(tmp_path.iterdir()) == []
+
+
+def test_reel_malformed_media_url_gets_clean_refusal(monkeypatch, tmp_path):
+    # A playable_url with a malformed bracketed host makes urlparse
+    # raise ValueError; that used to escape to the generic
+    # "Error: Invalid IPv6 URL" line instead of the clean "not a valid
+    # Instagram media URL" refusal, and no file must be written.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    page = '{"playable_url":"https://[::1/video.mp4"}'.encode("utf-8")
+
+    def fake_get(url, **kwargs):
+        return _FakeResponse(page, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "not a valid Instagram media URL" in output.text
+    assert "Error:" not in output.text
+    assert list(tmp_path.iterdir()) == []

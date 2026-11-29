@@ -309,6 +309,83 @@ def test_download_progress_percent_never_exceeds_one(monkeypatch, tmp_path):
     assert downloading and downloading[0]["percent"] == 1.0
 
 
+class _FakeYoutubeDLHookNonFinite:
+    """yt-dlp stand-in that fires the progress hook once with a
+    non-finite downloaded/total value, then produces the finished file."""
+
+    def __init__(self, options, output_dir, payload):
+        self.options = options
+        self.output_dir = output_dir
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def extract_info(self, url, download=False):
+        if not download:
+            return {"title": "Test Video"}
+        for hook in self.options.get("progress_hooks") or []:
+            hook({"status": "downloading", "speed": 10, "eta": 5, **self.payload})
+            hook(
+                {
+                    "status": "finished",
+                    "filename": str(self.output_dir / "Test Video [best].mp4"),
+                }
+            )
+        finished = self.output_dir / "Test Video [best].mp4"
+        finished.write_text("finished")
+        return {"filepath": str(finished)}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        # A NaN total_bytes_estimate: downloaded / nan is nan, and
+        # min(1.0, nan) is 1.0, so the old clamp reported 100%.
+        {"downloaded_bytes": 500, "total_bytes": float("nan")},
+        # Same the other way round: a NaN downloaded_bytes.
+        {"downloaded_bytes": float("nan"), "total_bytes": 1000},
+    ],
+)
+def test_download_progress_percent_is_none_for_non_finite_values(
+    monkeypatch, tmp_path, payload
+):
+    # A non-finite progress ratio is not a measurement: the hook must
+    # report no percent (the UI keeps the last good value) instead of
+    # jumping the bar to 100% mid-download.
+    seen: list[dict] = []
+
+    def _fake(options):
+        return _FakeYoutubeDLHookNonFinite(options, tmp_path, payload)
+
+    monkeypatch.setattr(
+        VideoDownloader,
+        "_yt_dlp",
+        staticmethod(
+            lambda: SimpleNamespace(
+                YoutubeDL=_fake, utils=SimpleNamespace(DownloadError=_FakeDownloadError)
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    result = VideoDownloader().download(
+        "https://www.youtube.com/watch?v=abc",
+        tmp_path,
+        "Best video",
+        progress=lambda status: seen.append(status),
+    )
+
+    assert result == tmp_path / "Test Video [best].mp4"
+    downloading = [s for s in seen if s["text"].startswith("Downloading")]
+    assert downloading and downloading[0]["percent"] is None
+
+
 def test_unknown_quality_fails_fast_before_any_network_work(monkeypatch, tmp_path):
     # An unknown quality string used to fall through to the best format
     # and silently download the wrong thing; the fail-fast guard has

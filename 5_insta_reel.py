@@ -140,7 +140,16 @@ def download_instagram_reel(url, output_text):
         # like the main app validates thumbnails. A lookalike page
         # could point it at a private/LAN address or an arbitrary host,
         # and the body used to be written to disk unbounded.
-        video_host = (urlparse(video_url).hostname or "").lower()
+        try:
+            video_host = (urlparse(video_url).hostname or "").lower()
+        except ValueError:
+            # A malformed bracketed host ("https://[::1/video") makes
+            # urlparse raise instead of returning a host: without this
+            # it escaped to the generic "Error: Invalid IPv6 URL"
+            # message instead of the clean "not a valid Instagram
+            # media URL" refusal below.
+            output_text.insert(tk.END, "❌ The video link in this page is not a valid Instagram media URL.\n")
+            return
         if (
             not validate_url(video_url)[0]
             or not video_url.lower().startswith("https://")
