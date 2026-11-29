@@ -182,7 +182,15 @@ def write_json(path: Path, data: Any) -> None:
                 tmp.unlink(missing_ok=True)
             except OSError:
                 pass
-    except OSError:
+    except (OSError, TypeError, ValueError):
+        # json.dumps is inside this try on purpose: a value that is not
+        # JSON-serializable (a set, a Path) raises TypeError, and a
+        # circular structure raises ValueError — both used to escape
+        # this "best-effort" write and crash the UI action that
+        # triggered the save, exactly like the unwritable-location
+        # case above. A failed save just means the data does not
+        # persist; the old file is untouched because the temp file
+        # was never swapped in.
         pass
 
 

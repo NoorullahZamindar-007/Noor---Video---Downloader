@@ -116,6 +116,27 @@ def test_write_json_tolerates_unwritable_location(tmp_path):
     assert read_json(blocker / "settings.json", {}) == {}
 
 
+def test_write_json_tolerates_unserializable_data(tmp_path):
+    # json.dumps raises TypeError for a set (or a Path) and ValueError
+    # for a circular structure; both used to escape this best-effort
+    # write and crash the UI action that triggered the save, even
+    # though the old file was never at risk — the temp file is only
+    # swapped in after a successful dump. The save is skipped and
+    # the previous file stays intact.
+    target = tmp_path / "settings.json"
+    write_json(target, {"a": 1})
+    assert read_json(target, {}) == {"a": 1}
+    write_json(target, {"bad": {1, 2, 3}})
+    circular: dict = {}
+    circular["self"] = circular
+    write_json(target, circular)
+    assert read_json(target, {}) == {"a": 1}
+    leftovers = [
+        f.name for f in tmp_path.iterdir() if f.name.startswith(".settings.json.")
+    ]
+    assert not leftovers
+
+
 @pytest.mark.parametrize(
     "name, expected",
     [
