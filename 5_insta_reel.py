@@ -211,6 +211,13 @@ def download_instagram_reel(url, output_text):
                             if written > MAX_REEL_BYTES:
                                 raise ValueError("Video is larger than 2 GB; download aborted.")
                             f.write(chunk)
+                # A 200 reply with an empty body is not a download: it
+                # used to leave a 0-byte .mp4 behind and report success
+                # ("Reel downloaded to ..."), so the user found an
+                # unplayable file. Refuse it like any other bad media
+                # reply; the handler below removes the empty file.
+                if written == 0:
+                    raise ValueError("The media link returned an empty file.")
         except Exception:
             try:
                 os.remove(file_name)

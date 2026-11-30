@@ -257,6 +257,32 @@ def test_reel_media_redirect_off_cdn_is_refused(monkeypatch, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_reel_empty_media_body_is_refused(monkeypatch, tmp_path):
+    # A 200 reply with an empty body used to leave a 0-byte .mp4 behind
+    # and report "Reel downloaded to ...", so the user found an
+    # unplayable file. Refuse it and leave no file behind.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "host_resolves_to_non_public", lambda host: False)
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    page = (
+        '{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4"}'
+    ).encode("utf-8")
+
+    def fake_get(url, **kwargs):
+        if "cdninstagram.com" in url:
+            return _FakeResponse(b"", content_type="video/mp4", url=url)
+        return _FakeResponse(page, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "empty" in output.text
+    assert "Reel downloaded to" not in output.text
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_reel_malformed_media_url_gets_clean_refusal(monkeypatch, tmp_path):
     # A playable_url with a malformed bracketed host makes urlparse
     # raise ValueError; that used to escape to the generic
