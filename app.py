@@ -21,6 +21,20 @@ from validators import (
 )
 
 
+def _final_url_is_public(url: str) -> bool:
+    """True when a fetched URL's final address is still a public http(s) URL.
+
+    requests follows redirects silently, so a thumbnail URL that
+    validates up front can still land on a private host (or a
+    non-http(s) scheme) after a redirect; the fetch paths check the
+    URL they were given, not where it ended up. The reel script
+    already closes this gap for its own fetches; do the same here.
+    """
+    if not validate_url(url)[0]:
+        return False
+    return not host_resolves_to_non_public(urlparse(url).hostname or "")
+
+
 class NoorVideoDownloaderApp(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
@@ -355,6 +369,13 @@ class NoorVideoDownloaderApp(ctk.CTk):
                 max_bytes = 5 * 1024 * 1024
                 with requests.get(url, timeout=8, stream=True) as response:
                     response.raise_for_status()
+                    # requests follows redirects silently: the host
+                    # checks above covered the URL yt-dlp reported,
+                    # not where it ended up. A redirect onto a private
+                    # host (or off http(s) entirely) must not be read
+                    # as the thumbnail.
+                    if not _final_url_is_public(response.url):
+                        raise ValueError("Thumbnail URL redirected to a private or invalid address.")
                     content_type = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
                     if not content_type.startswith("image/"):
                         raise ValueError("Thumbnail URL did not return an image.")
