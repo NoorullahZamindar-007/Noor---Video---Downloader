@@ -118,9 +118,17 @@ def download_instagram_reel(url, output_text):
             # up: a redirect off Instagram (or onto an Instagram host
             # that resolves privately) must not be read as the reel
             # page. Instagram's own redirects stay on instagram.com,
-            # so a normal reel is unaffected.
-            final_host = (urlparse(page.url).hostname or "").lower().rstrip(".")
-            if not _is_instagram_host(final_host) or resolve_host_status(final_host) != "public":
+            # so a normal reel is unaffected. A redirect that also
+            # downgrades to plain http is refused the same way: the
+            # page is fetched with the same headers as a browser, and
+            # the media URL below must already be https.
+            final_url = urlparse(page.url)
+            final_host = (final_url.hostname or "").lower().rstrip(".")
+            if (
+                final_url.scheme != "https"
+                or not _is_instagram_host(final_host)
+                or resolve_host_status(final_host) != "public"
+            ):
                 output_text.insert(tk.END, "❌ The reel link redirected away from Instagram; refusing to fetch it.\n")
                 return
             for chunk in page.iter_content(chunk_size=65536):
@@ -189,10 +197,14 @@ def download_instagram_reel(url, output_text):
                 # CDN to an arbitrary host would be followed and written
                 # to disk (up to 2 GB). Refuse anything that did not stay
                 # on an Instagram media host; the handler below removes
-                # any partial file, so nothing is left behind.
-                final_media_host = (urlparse(r.url).hostname or "").lower().rstrip(".")
+                # any partial file, so nothing is left behind. A
+                # redirect that downgrades to plain http is refused the
+                # same way — the media URL itself must already be https.
+                final_media_url = urlparse(r.url)
+                final_media_host = (final_media_url.hostname or "").lower().rstrip(".")
                 if (
-                    not _is_instagram_media_host(final_media_host)
+                    final_media_url.scheme != "https"
+                    or not _is_instagram_media_host(final_media_host)
                     or host_resolves_to_non_public(final_media_host)
                 ):
                     raise ValueError("The media link redirected away from Instagram's media hosts.")

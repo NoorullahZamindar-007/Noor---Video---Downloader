@@ -257,6 +257,59 @@ def test_reel_media_redirect_off_cdn_is_refused(monkeypatch, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_reel_page_redirect_to_http_is_refused(monkeypatch, tmp_path):
+    # A redirect that stays on Instagram but downgrades to plain http
+    # must be refused like a redirect off Instagram: the page is
+    # fetched with browser headers, and the media URL must be https.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    page = (
+        '{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4"}'
+    ).encode("utf-8")
+    fetched = []
+
+    def fake_get(url, **kwargs):
+        fetched.append(url)
+        return _FakeResponse(page, url="http://www.instagram.com/reel/ABC123/")
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "redirected" in output.text
+    assert fetched == ["https://www.instagram.com/reel/ABC123/"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_reel_media_redirect_to_http_is_refused(monkeypatch, tmp_path):
+    # Same downgrade on the media fetch: a 302 from the CDN to a
+    # plain-http CDN URL must be refused, leaving no partial file.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "host_resolves_to_non_public", lambda host: False)
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    page = (
+        '{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4"}'
+    ).encode("utf-8")
+
+    def fake_get(url, **kwargs):
+        if "cdninstagram.com" in url:
+            return _FakeResponse(
+                b"not a video",
+                content_type="video/mp4",
+                url="http://scontent.cdninstagram.com/v/a.mp4",
+            )
+        return _FakeResponse(page, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "redirected" in output.text
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_reel_empty_media_body_is_refused(monkeypatch, tmp_path):
     # A 200 reply with an empty body used to leave a 0-byte .mp4 behind
     # and report "Reel downloaded to ...", so the user found an
