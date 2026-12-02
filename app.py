@@ -433,6 +433,11 @@ class NoorVideoDownloaderApp(ctk.CTk):
         self.status_var.set(data.get("text") or "Downloading")
 
     def _show_error(self, message: str, details: str | None = None) -> None:
+        # A failed download used to leave the progress bar at its last
+        # partial value, which read as progress on a download that had
+        # actually failed. No download is in progress when an error is
+        # shown, so reset the bar; the status line already says Error.
+        self.progress_var.set(0)
         self.last_error_details = details or message
         self.copy_error_button.configure(state="normal")
         friendly = message or "Something went wrong."
