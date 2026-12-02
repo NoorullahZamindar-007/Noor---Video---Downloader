@@ -210,7 +210,11 @@ class VideoDownloader:
         options = self._base_options()
         options.update(
             {
-                "format": QUALITY_FORMATS.get(quality, QUALITY_FORMATS["Best video"]),
+                # The quality string was validated against QUALITY_FORMATS at the
+                # top of download(): index it directly instead of falling
+                # back to "Best video" here, which would silently download
+                # the wrong format if the guard above ever regressed.
+                "format": QUALITY_FORMATS[quality],
                 "outtmpl": output_template,
                 "progress_hooks": [hook],
                 "windowsfilenames": True, 
