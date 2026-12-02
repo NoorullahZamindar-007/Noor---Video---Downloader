@@ -1,5 +1,6 @@
 """Tests for downloader.py — the download flow with a stubbed yt-dlp."""
 
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -348,6 +349,9 @@ class _FakeYoutubeDLHookNonFinite:
         {"downloaded_bytes": 500, "total_bytes": float("nan")},
         # Same the other way round: a NaN downloaded_bytes.
         {"downloaded_bytes": float("nan"), "total_bytes": 1000},
+        # A non-numeric downloaded_bytes: the division raises TypeError,
+        # which must report no percent instead of crashing the hook.
+        {"downloaded_bytes": "not-a-number", "total_bytes": 1000},
     ],
 )
 def test_download_progress_percent_is_none_for_non_finite_values(
@@ -451,3 +455,584 @@ def test_friendly_error_include_raw_appends_stripped_error():
     assert "private, login-restricted, or protected" in message
     assert "ERROR: Private video" in message
     assert "\x1b" not in message
+
+
+def test_download_with_invalid_url_fails_before_host_check(tmp_path):
+    # download() validates the URL before the host check and any
+    # network work; an invalid URL must fail here, not after a DNS
+    # lookup or a metadata fetch.
+    with pytest.raises(ValueError, match="Enter a valid public http"):
+        VideoDownloader().download(
+            "not a url", tmp_path, "Best video", lambda status: None
+        )
+
+
+def test_get_info_with_invalid_url_fails_fast():
+    with pytest.raises(ValueError, match="Enter a valid public http"):
+        VideoDownloader().get_info("not a url")
+
+
+class _FakeYoutubeDLMetadataDownloadError:
+    """yt-dlp stand-in whose metadata fetch raises DownloadError."""
+
+    def __init__(self, options):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def extract_info(self, url, download=False):
+        raise _FakeDownloadError("ERROR: Private video")
+
+
+def _fake_ytdlp_metadata_download_error():
+    return SimpleNamespace(
+        YoutubeDL=lambda options: _FakeYoutubeDLMetadataDownloadError(options),
+        utils=SimpleNamespace(DownloadError=_FakeDownloadError),
+    )
+
+
+def test_get_info_wraps_metadata_download_error(monkeypatch):
+    # A DownloadError from the metadata fetch must surface as the
+    # friendly message, not the raw yt-dlp error.
+    monkeypatch.setattr(
+        VideoDownloader, "_yt_dlp", staticmethod(lambda: _fake_ytdlp_metadata_download_error())
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    with pytest.raises(RuntimeError, match="private, login-restricted, or protected"):
+        VideoDownloader().get_info("https://www.youtube.com/watch?v=abc")
+
+
+def test_download_wraps_metadata_download_error(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        VideoDownloader, "_yt_dlp", staticmethod(lambda: _fake_ytdlp_metadata_download_error())
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    with pytest.raises(RuntimeError, match="private, login-restricted, or protected"):
+        VideoDownloader().download(
+            "https://www.youtube.com/watch?v=abc",
+            tmp_path,
+            "Best video",
+            progress=lambda status: None,
+        )
+
+
+class _FakeYoutubeDLCancelMidFetch:
+    """yt-dlp stand-in that acts as if the user pressed Cancel while
+    the metadata fetch was running."""
+
+    def __init__(self, options, canceller):
+        self.canceller = canceller
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def extract_info(self, url, download=False):
+        self.canceller()
+        return {"title": "Test Video"}
+
+
+def test_get_info_cancelled_during_metadata_fetch(monkeypatch):
+    # Cancel is otherwise only checked in the download progress hook,
+    # so pressing Cancel during a slow metadata fetch must raise here
+    # instead of returning info for a fetch the user abandoned.
+    downloader = VideoDownloader()
+    monkeypatch.setattr(
+        VideoDownloader,
+        "_yt_dlp",
+        staticmethod(
+            lambda: SimpleNamespace(
+                YoutubeDL=lambda options: _FakeYoutubeDLCancelMidFetch(
+                    options, downloader.cancel
+                ),
+                utils=SimpleNamespace(DownloadError=_FakeDownloadError),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    with pytest.raises(downloader_module.DownloadCancelled):
+        downloader.get_info("https://www.youtube.com/watch?v=abc")
+
+
+def test_download_cancelled_during_metadata_fetch(monkeypatch, tmp_path):
+    # Same check on the download path: no file work may start after
+    # the fetch was cancelled, and no partial file may be left behind.
+    downloader = VideoDownloader()
+    monkeypatch.setattr(
+        VideoDownloader,
+        "_yt_dlp",
+        staticmethod(
+            lambda: SimpleNamespace(
+                YoutubeDL=lambda options: _FakeYoutubeDLCancelMidFetch(
+                    options, downloader.cancel
+                ),
+                utils=SimpleNamespace(DownloadError=_FakeDownloadError),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    with pytest.raises(downloader_module.DownloadCancelled):
+        downloader.download(
+            "https://www.youtube.com/watch?v=abc",
+            tmp_path,
+            "Best video",
+            progress=lambda status: None,
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+class _FakeYoutubeDLNoneResult:
+    """yt-dlp stand-in whose metadata fetch yields no result."""
+
+    def __init__(self, options):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def extract_info(self, url, download=False):
+        return None
+
+
+def test_get_info_with_none_result_reports_readable_error(monkeypatch):
+    # yt-dlp can return None for a URL whose extractor yields no
+    # result; that must be a clear message, not a raw AttributeError.
+    monkeypatch.setattr(
+        VideoDownloader,
+        "_yt_dlp",
+        staticmethod(
+            lambda: SimpleNamespace(
+                YoutubeDL=lambda options: _FakeYoutubeDLNoneResult(options),
+                utils=SimpleNamespace(DownloadError=_FakeDownloadError),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    with pytest.raises(RuntimeError, match="Could not read video information"):
+        VideoDownloader().get_info("https://www.youtube.com/watch?v=abc")
+
+
+class _FakeYoutubeDLNoneDownloadResult:
+    """yt-dlp stand-in whose download reports success but returns no info."""
+
+    def __init__(self, options):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def extract_info(self, url, download=False):
+        if not download:
+            return {"title": "Test Video"}
+        return None
+
+
+def test_download_with_none_result_reports_readable_error(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        VideoDownloader,
+        "_yt_dlp",
+        staticmethod(
+            lambda: SimpleNamespace(
+                YoutubeDL=lambda options: _FakeYoutubeDLNoneDownloadResult(options),
+                utils=SimpleNamespace(DownloadError=_FakeDownloadError),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    with pytest.raises(RuntimeError, match="no video information was returned"):
+        VideoDownloader().download(
+            "https://www.youtube.com/watch?v=abc",
+            tmp_path,
+            "Best video",
+            progress=lambda status: None,
+        )
+
+
+def test_yt_dlp_missing_raises_dependency_error(monkeypatch):
+    # _yt_dlp is the single gate for the optional dependency: with no
+    # yt-dlp installed, both entry points must fail with the install
+    # hint instead of an ImportError from deep inside the download.
+    monkeypatch.setattr(downloader_module, "has_ytdlp", lambda: False)
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    with pytest.raises(DependencyError, match="yt-dlp is not installed"):
+        VideoDownloader().get_info("https://www.youtube.com/watch?v=abc")
+
+
+def test_yt_dlp_returns_real_module_when_installed():
+    # The flip side of the missing-dependency gate: when yt-dlp is
+    # installed (a hard requirement), _yt_dlp must hand back the real
+    # module instead of a stub.
+    assert hasattr(VideoDownloader._yt_dlp(), "YoutubeDL")
+
+
+def test_has_ffmpeg_delegates_to_the_tool_check(monkeypatch):
+    # One-liner, but it is the only place the download path asks
+    # whether FFmpeg exists: pin that it reports the tool check.
+    monkeypatch.setattr(downloader_module, "check_ffmpeg_installed", lambda: True)
+    assert downloader_module.has_ffmpeg() is True
+    monkeypatch.setattr(downloader_module, "check_ffmpeg_installed", lambda: False)
+    assert downloader_module.has_ffmpeg() is False
+
+
+def test_get_info_returns_cleaned_metadata(monkeypatch):
+    # The success path itself had no test: pin the returned shape —
+    # title fallback, uploader falling back to channel, platform
+    # detection, and the simplified format labels.
+    monkeypatch.setattr(
+        VideoDownloader,
+        "_yt_dlp",
+        staticmethod(
+            lambda: SimpleNamespace(
+                YoutubeDL=lambda options: _FakeYoutubeDLMetadata(options),
+                utils=SimpleNamespace(DownloadError=_FakeDownloadError),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    info = VideoDownloader().get_info("https://www.youtube.com/watch?v=abc")
+
+    assert info == {
+        "title": "Test Video",
+        "duration": 90,
+        "uploader": "Test Channel",
+        "thumbnail": "https://example.com/thumb.jpg",
+        "platform": "YouTube",
+        "formats": ["720p mp4"],
+        "webpage_url": "https://www.youtube.com/watch?v=abc",
+    }
+
+
+class _FakeYoutubeDLMetadata:
+    """yt-dlp stand-in returning a full, well-formed metadata dict."""
+
+    def __init__(self, options):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def extract_info(self, url, download=False):
+        return {
+            "title": "Test Video",
+            "duration": 90,
+            "uploader": None,
+            "channel": "Test Channel",
+            "thumbnail": "https://example.com/thumb.jpg",
+            "webpage_url": "https://www.youtube.com/watch?v=abc",
+            "formats": [
+                {"height": 720, "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a"},
+            ],
+        }
+
+
+def test_download_with_none_metadata_result_reports_readable_error(
+    monkeypatch, tmp_path
+):
+    # Same None-result guard as get_info, on the download path: a
+    # metadata fetch that yields nothing must fail here, before any
+    # output template or file work.
+    monkeypatch.setattr(
+        VideoDownloader,
+        "_yt_dlp",
+        staticmethod(
+            lambda: SimpleNamespace(
+                YoutubeDL=lambda options: _FakeYoutubeDLNoneResult(options),
+                utils=SimpleNamespace(DownloadError=_FakeDownloadError),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    with pytest.raises(RuntimeError, match="Could not read video information"):
+        VideoDownloader().download(
+            "https://www.youtube.com/watch?v=abc",
+            tmp_path,
+            "Best video",
+            progress=lambda status: None,
+        )
+
+
+def test_simple_formats_labels_audio_only_formats():
+    # An audio-only format (video codec "none") is labelled "audio
+    # <ext>", not "<height>p <ext>" with a missing height.
+    labels = VideoDownloader._simple_formats(
+        {
+            "formats": [
+                {"height": 720, "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a"},
+                {"height": None, "ext": "m4a", "vcodec": "none", "acodec": "mp4a"},
+                {"height": 360, "ext": "mp4", "vcodec": "avc1", "acodec": "none"},
+            ]
+        }
+    )
+
+    assert labels == ["720p mp4", "audio m4a", "360p mp4"]
+
+
+def test_final_path_falls_back_to_mp3_for_audio_downloads(tmp_path):
+    # An MP3 conversion whose metadata carries no filepath must still
+    # resolve to the converted file by name.
+    mp3 = tmp_path / "Test Video [audio-mp3].mp3"
+    mp3.write_text("audio")
+
+    assert (
+        VideoDownloader._final_path({}, tmp_path, "Test Video [audio-mp3]", "audio-mp3")
+        == mp3
+    )
+
+
+def test_final_path_returns_extensionless_fallback(tmp_path):
+    # A download that produced a file with no extension at all is
+    # still a finished download: return it instead of reporting the
+    # output as missing.
+    fallback = tmp_path / "Test Video [best]"
+    fallback.write_text("finished")
+
+    assert (
+        VideoDownloader._final_path({}, tmp_path, "Test Video [best]", "best")
+        == fallback
+    )
+
+
+def test_final_path_tolerates_unreadable_folder(monkeypatch, tmp_path):
+    # The folder may have become unreadable mid-download; that must
+    # surface as the "output file could not be found" error, not a
+    # raw OSError from iterdir.
+    from pathlib import Path
+
+    def _raise(self):
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(Path, "iterdir", _raise)
+
+    with pytest.raises(RuntimeError, match="could not be found"):
+        VideoDownloader._final_path({}, tmp_path, "Test Video [best]", "best")
+
+
+class _FakeYoutubeDLDownloadError:
+    """yt-dlp stand-in whose actual download fails after writing a .part."""
+
+    def __init__(self, options, output_dir):
+        self.output_dir = output_dir
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def extract_info(self, url, download=False):
+        if not download:
+            return {"title": "Test Video"}
+        part = self.output_dir / "Test Video [best].mp4.part"
+        part.write_text("partial download")
+        raise _FakeDownloadError("ERROR: 404 Not Found")
+
+
+def test_download_error_cleans_up_partials(monkeypatch, tmp_path):
+    # A DownloadError from the download itself must surface as the
+    # friendly message and must not leave the .part behind.
+    monkeypatch.setattr(
+        VideoDownloader,
+        "_yt_dlp",
+        staticmethod(
+            lambda: SimpleNamespace(
+                YoutubeDL=lambda options: _FakeYoutubeDLDownloadError(options, tmp_path),
+                utils=SimpleNamespace(DownloadError=_FakeDownloadError),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    with pytest.raises(RuntimeError, match="removed or unavailable"):
+        VideoDownloader().download(
+            "https://www.youtube.com/watch?v=abc",
+            tmp_path,
+            "Best video",
+            progress=lambda status: None,
+        )
+
+    assert not (tmp_path / "Test Video [best].mp4.part").exists()
+
+
+class _FakeYoutubeDLCancelByHook:
+    """yt-dlp stand-in that cancels mid-download via the progress hook."""
+
+    def __init__(self, options, output_dir, canceller):
+        self.options = options
+        self.output_dir = output_dir
+        self.canceller = canceller
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def extract_info(self, url, download=False):
+        if not download:
+            return {"title": "Test Video"}
+        part = self.output_dir / "Test Video [best].mp4.part"
+        part.write_text("partial download")
+        self.canceller()
+        for hook in self.options.get("progress_hooks") or []:
+            hook(
+                {
+                    "status": "downloading",
+                    "downloaded_bytes": 100,
+                    "total_bytes": 1000,
+                }
+            )
+        return {}
+
+
+def test_download_cancelled_by_hook_cleans_up_partials(monkeypatch, tmp_path):
+    # Cancelling mid-download must propagate DownloadCancelled (not a
+    # generic error) and must remove the .part file.
+    downloader = VideoDownloader()
+    monkeypatch.setattr(
+        VideoDownloader,
+        "_yt_dlp",
+        staticmethod(
+            lambda: SimpleNamespace(
+                YoutubeDL=lambda options: _FakeYoutubeDLCancelByHook(
+                    options, tmp_path, downloader.cancel
+                ),
+                utils=SimpleNamespace(DownloadError=_FakeDownloadError),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    with pytest.raises(downloader_module.DownloadCancelled):
+        downloader.download(
+            "https://www.youtube.com/watch?v=abc",
+            tmp_path,
+            "Best video",
+            progress=lambda status: None,
+        )
+
+    assert not (tmp_path / "Test Video [best].mp4.part").exists()
+
+
+class _FakeYoutubeDLRecordsOptions:
+    """yt-dlp stand-in that records the download options it receives."""
+
+    def __init__(self, options, output_dir, seen):
+        self.options = options
+        self.output_dir = output_dir
+        self.seen = seen
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def extract_info(self, url, download=False):
+        if not download:
+            return {"title": "Test Video"}
+        self.seen.append(dict(self.options))
+        finished = self.output_dir / "Test Video [audio-mp3].mp3"
+        finished.write_text("audio")
+        return {"filepath": str(finished)}
+
+
+def test_audio_download_uses_mp3_postprocessor_and_adds_ffmpeg_dir_once(
+    monkeypatch, tmp_path
+):
+    # The MP3 path must pass the FFmpegExtractAudio postprocessor and
+    # the ffmpeg location to yt-dlp, and must prepend ffmpeg's folder
+    # to PATH only once — repeated downloads used to grow PATH without
+    # bound.
+    seen: list[dict] = []
+    monkeypatch.setattr(
+        VideoDownloader,
+        "_yt_dlp",
+        staticmethod(
+            lambda: SimpleNamespace(
+                YoutubeDL=lambda options: _FakeYoutubeDLRecordsOptions(
+                    options, tmp_path, seen
+                ),
+                utils=SimpleNamespace(DownloadError=_FakeDownloadError),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+    monkeypatch.setattr(downloader_module, "has_ffmpeg", lambda: True)
+    monkeypatch.setattr(downloader_module, "find_tool", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setenv("PATH", "/tmp/bin")
+
+    downloader = VideoDownloader()
+    result = downloader.download(
+        "https://www.youtube.com/watch?v=abc",
+        tmp_path,
+        "Audio only MP3",
+        progress=lambda status: None,
+    )
+
+    assert result == tmp_path / "Test Video [audio-mp3].mp3"
+    assert seen[0]["ffmpeg_location"] == "/usr/bin/ffmpeg"
+    assert seen[0]["postprocessors"] == [
+        {
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": "mp3",
+            "preferredquality": "192",
+        }
+    ]
+    assert os.environ["PATH"] == "/usr/bin" + os.pathsep + "/tmp/bin"
+
+    # A second download must not prepend the folder again.
+    downloader.download(
+        "https://www.youtube.com/watch?v=abc",
+        tmp_path,
+        "Audio only MP3",
+        progress=lambda status: None,
+    )
+    assert os.environ["PATH"] == "/usr/bin" + os.pathsep + "/tmp/bin"

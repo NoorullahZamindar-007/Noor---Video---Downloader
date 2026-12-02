@@ -54,6 +54,8 @@ def test_format_bytes():
     assert format_bytes(float("inf")) == "-"
     assert format_bytes(float("-inf")) == "-"
     assert format_bytes(None) == "-"
+    # A non-numeric size must render as "-" instead of crashing on float().
+    assert format_bytes("not-a-number") == "-"
 
 
 def test_format_eta():
