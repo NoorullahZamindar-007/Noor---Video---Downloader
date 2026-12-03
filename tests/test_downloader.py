@@ -162,6 +162,37 @@ def test_final_path_ignores_temp_sidecar(tmp_path):
         VideoDownloader._final_path({}, tmp_path, "Test Video [best]", "best")
 
 
+def test_final_path_tolerates_stat_failure(monkeypatch, tmp_path):
+    # The newest-file sort reads each candidate's mtime; a file whose
+    # stat fails (a disappearing file, a permission error on stat)
+    # must fall back to mtime 0.0 instead of escaping as a raw OSError
+    # out of a download that already succeeded.
+    from pathlib import Path
+
+    finished = tmp_path / "Test Video [best].mp4"
+    finished.write_text("finished")
+    original_stat = Path.stat
+
+    class _BrokenStat:
+        st_mode = 0o100644
+
+        @property
+        def st_mtime(self):
+            raise OSError("stat failed")
+
+    def _stat(self, *args, **kwargs):
+        if self.name == finished.name:
+            return _BrokenStat()
+        return original_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", _stat)
+
+    assert (
+        VideoDownloader._final_path({}, tmp_path, "Test Video [best]", "best")
+        == finished
+    )
+
+
 def test_final_path_prefers_finished_file_over_temp_sidecar(tmp_path):
     (tmp_path / "Test Video [best].mp4.temp").write_text("temp")
     finished = tmp_path / "Test Video [best].mp4"
