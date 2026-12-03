@@ -9,6 +9,7 @@ import pytest
 
 from utils import (
     _has_final_file,
+    check_ffmpeg_installed,
     cleanup_partial_files,
     coerce_dict,
     coerce_list,
@@ -20,6 +21,8 @@ from utils import (
     get_quality_label,
     get_unique_output_template,
     is_partial_file,
+    now_stamp,
+    open_folder,
     read_json,
     sanitize_filename,
     write_json,
@@ -56,6 +59,10 @@ def test_format_bytes():
     assert format_bytes(None) == "-"
     # A non-numeric size must render as "-" instead of crashing on float().
     assert format_bytes("not-a-number") == "-"
+    # The unit loop ends at PB: a petabyte-scale size still renders
+    # instead of falling through to the dead code after the loop.
+    assert format_bytes(1024**5) == "1.0 PB"
+    assert format_bytes(1024**5 * 2) == "2.0 PB"
 
 
 def test_format_eta():
@@ -292,3 +299,94 @@ def test_ensure_folder_reports_clear_error_when_path_is_a_file(tmp_path):
     target.write_text("x", encoding="utf-8")
     with pytest.raises(OSError, match="Could not create folder"):
         ensure_folder(target)
+
+
+def test_cleanup_partial_files_tolerates_unreadable_folder(monkeypatch, tmp_path):
+    # Same class as the missing-folder case, one level deeper: the
+    # folder exists but iterdir() raises (permissions lost, folder
+    # replaced by a file mid-download). Cleanup runs inside error
+    # handlers, so it must stay silent instead of masking the real
+    # download error with a raw OSError.
+    import pathlib
+
+    (tmp_path / "Video [best].mp4.part").write_text("partial")
+
+    def _raise(self):
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(pathlib.Path, "iterdir", _raise)
+    cleanup_partial_files(tmp_path, "Video [best]")
+
+
+def test_cleanup_partial_files_tolerates_unlink_failure(monkeypatch, tmp_path):
+    # A .part file that cannot be deleted (locked by another process)
+    # must not make cleanup raise either; the file is simply left.
+    import pathlib
+
+    part = tmp_path / "Video [best].mp4.part"
+    part.write_text("partial")
+
+    def _raise(self, *args, **kwargs):
+        raise OSError("locked")
+
+    monkeypatch.setattr(pathlib.Path, "unlink", _raise)
+    cleanup_partial_files(tmp_path, "Video [best]")
+    assert part.exists()
+
+
+def test_write_json_tolerates_tmp_cleanup_failure(monkeypatch, tmp_path):
+    # The temp file is removed in a finally after the atomic swap; if
+    # that unlink fails (a locked file, a disappearing folder) the
+    # write must still succeed — the new data is already in place.
+    import pathlib
+
+    target = tmp_path / "settings.json"
+    write_json(target, {"a": 1})
+    original_unlink = pathlib.Path.unlink
+
+    def _raise_for_tmp(self, *args, **kwargs):
+        if self.name.startswith(".settings.json."):
+            raise OSError("locked")
+        return original_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "unlink", _raise_for_tmp)
+    write_json(target, {"a": 2})
+    assert read_json(target, {}) == {"a": 2}
+
+
+def test_open_folder_uses_platform_viewer(monkeypatch, tmp_path):
+    # open_folder must hand the folder to the platform viewer
+    # (xdg-open on Linux) instead of opening it itself.
+    import subprocess
+
+    calls = []
+    monkeypatch.setattr(subprocess, "Popen", lambda args: calls.append(args))
+    open_folder(tmp_path)
+    assert calls == [["xdg-open", str(tmp_path)]]
+
+
+def test_open_folder_tolerates_missing_viewer(monkeypatch, tmp_path):
+    # A minimal install may have no xdg-open: that must stay silent
+    # rather than surfacing a traceback for a folder that does exist.
+    import subprocess
+
+    def _raise(*args, **kwargs):
+        raise OSError("no xdg-open")
+
+    monkeypatch.setattr(subprocess, "Popen", _raise)
+    open_folder(tmp_path)
+
+
+def test_check_ffmpeg_installed(monkeypatch):
+    import utils
+
+    monkeypatch.setattr(utils, "find_tool", lambda name: "/usr/bin/ffmpeg")
+    assert check_ffmpeg_installed() is True
+    monkeypatch.setattr(utils, "find_tool", lambda name: None)
+    assert check_ffmpeg_installed() is False
+
+
+def test_now_stamp_format():
+    import re
+
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", now_stamp())

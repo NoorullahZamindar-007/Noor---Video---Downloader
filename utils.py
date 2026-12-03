@@ -226,7 +226,6 @@ def format_bytes(value: int | float | None) -> str:
         if size < 1024 or unit == "PB":
             return f"{size:.1f} {unit}"
         size /= 1024
-    return "-"
 
 
 def format_eta(seconds: int | float | None) -> str:
