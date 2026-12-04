@@ -72,6 +72,7 @@ def test_validate_url_rejects_bad_or_private_urls(url):
     "url, expected",
     [
         ("https://www.instagram.com/reel/abc/", "Instagram"),
+        ("https://instagr.am/p/abc/", "Instagram"),
         ("https://www.youtube.com./watch?v=abc", "YouTube"),
         ("https://youtu.be./abc", "YouTube"),
         ("https://vimeo.com/123", "Vimeo"),

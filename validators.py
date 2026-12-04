@@ -15,6 +15,7 @@ SUPPORTED_HOSTS = {
     "youtube.com": "YouTube",
     "youtu.be": "YouTube",
     "instagram.com": "Instagram",
+    "instagr.am": "Instagram",
     "facebook.com": "Facebook",
     "fb.watch": "Facebook",
     "tiktok.com": "TikTok",
@@ -169,5 +170,6 @@ if __name__ == "__main__":
     assert detect_platform("http://[::1/video") == "-"
     assert detect_platform(None) == "-"
     assert detect_platform("https://www.instagram.com/reel/abc/") == "Instagram"
+    assert detect_platform("https://instagr.am/p/abc/") == "Instagram"
     assert detect_platform("https://www.youtube.com./watch?v=abc") == "YouTube"
     assert detect_platform("https://youtu.be./abc") == "YouTube"
