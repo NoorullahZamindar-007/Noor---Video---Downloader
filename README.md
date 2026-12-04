@@ -73,7 +73,7 @@ Noor---Video---Downloader/
   validators.py       URL validation and platform detection
   config.py           App name, paths, window size, quality presets
   utils.py            Filenames, JSON settings, folders, formatting, cleanup
-  tests/              pytest suite for validators, downloader, utils, and the reel script
+  tests/              pytest suite for validators, downloader, utils, the app, and the reel script
   requirements.txt    Python dependencies
   requirements-dev.txt  Test-only dependencies (pytest)
   README.md           Project documentation
@@ -126,7 +126,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-The suite covers URL validation and SSRF guards, the download flow with a stubbed yt-dlp, filename/format helpers, and the Instagram reel script. Network calls are stubbed or mocked, so the tests do not download real media.
+The suite covers URL validation and SSRF guards, the download flow with a stubbed yt-dlp, filename/format helpers, the app's thumbnail-redirect check, and the Instagram reel script. Network calls are stubbed or mocked, so the tests do not download real media.
 
 ## Quality Options
 
