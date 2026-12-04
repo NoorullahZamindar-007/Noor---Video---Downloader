@@ -72,18 +72,18 @@ class VideoDownloader:
     def reset(self) -> None:
         self._cancel.clear()
 
-    def get_info(self, url: str) -> dict:
-        ok, message = validate_url(url)
-        if not ok:
-            raise ValueError(message)
-        # A cancelled download leaves the flag set until the next
-        # download() call resets it; without this, fetching info after
-        # a cancelled download raised DownloadCancelled even though the
-        # user never cancelled the fetch.
-        self.reset()
-        _check_public_host(url)
+    def _fetch_metadata(self, ytdlp, url: str) -> dict:
+        """Fetch a URL's metadata once, with one error mapping.
 
-        ytdlp = self._yt_dlp()
+        get_info() and download() used to carry identical copies of
+        this block; the copies drifted, so a fix in one path silently
+        left the other behind. Both callers want the same behaviour:
+        a DownloadError becomes the friendly message, any other
+        failure becomes "Could not read video information", a Cancel
+        pressed during the (possibly slow) fetch aborts before any
+        download starts, and a None/non-dict result is a readable
+        error instead of an AttributeError further down.
+        """
         try:
             with ytdlp.YoutubeDL({**self._base_options(), "skip_download": True}) as ydl:
                 info = ydl.extract_info(url, download=False)
@@ -100,7 +100,8 @@ class VideoDownloader:
         # hook, so pressing Cancel during a slow metadata fetch did
         # nothing until the fetch finished (up to ~20 s, longer with
         # yt-dlp retries). The worker already surfaces this as
-        # "Download cancelled".
+        # "Download cancelled". In download() no partial file exists
+        # yet at this point, so there is nothing to clean up.
         if self._cancel.is_set():
             raise DownloadCancelled("Download cancelled.")
 
@@ -109,6 +110,21 @@ class VideoDownloader:
         # of a clear message.
         if not isinstance(info, dict):
             raise RuntimeError("Could not read video information for this URL.")
+        return info
+
+    def get_info(self, url: str) -> dict:
+        ok, message = validate_url(url)
+        if not ok:
+            raise ValueError(message)
+        # A cancelled download leaves the flag set until the next
+        # download() call resets it; without this, fetching info after
+        # a cancelled download raised DownloadCancelled even though the
+        # user never cancelled the fetch.
+        self.reset()
+        _check_public_host(url)
+
+        ytdlp = self._yt_dlp()
+        info = self._fetch_metadata(ytdlp, url)
 
         return {
             "title": info.get("title") or "Untitled",
@@ -143,28 +159,7 @@ class VideoDownloader:
         if quality == "Audio only MP3" and not has_ffmpeg():
             raise DependencyError("Audio conversion requires FFmpeg. Please install FFmpeg and add it to PATH.")
 
-        try:
-            with ytdlp.YoutubeDL({**self._base_options(), "skip_download": True}) as ydl: 
-                info = ydl.extract_info(url, download=False)
-        except ytdlp.utils.DownloadError as exc:
-            raise RuntimeError(self._friendly_error(str(exc), include_raw=True)) from exc
-        except Exception as exc:
-            # yt-dlp wraps most failures in DownloadError, but a raw
-            # exception (a socket timeout, an extractor bug) used to
-            # escape with no context — the UI showed e.g. bare "timed
-            # out". Say what was being done instead.
-            raise RuntimeError("Could not read video information for this URL.") from exc
-
-        # Same as get_info: Cancel is otherwise only checked in the
-        # download progress hook, so pressing Cancel during a slow
-        # metadata fetch did nothing until the download itself
-        # started. No partial file exists yet at this point, so
-        # there is nothing to clean up.
-        if self._cancel.is_set():
-            raise DownloadCancelled("Download cancelled.")
-
-        if not isinstance(info, dict):
-            raise RuntimeError("Could not read video information for this URL.")
+        info = self._fetch_metadata(ytdlp, url)
 
         quality_label = get_quality_label(quality)
         output_template, base_filename = get_unique_output_template(output_dir, info.get("title") or "download", quality_label)
