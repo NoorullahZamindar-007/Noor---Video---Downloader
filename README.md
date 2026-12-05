@@ -86,7 +86,7 @@ Noor---Video---Downloader/
 Open PowerShell in the project folder:
 
 ```powershell
-cd "D:\Projcets\Done Projects\Noor---Video---Downloader"
+cd "D:\Projects\Done Projects\Noor---Video---Downloader"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
