@@ -35,6 +35,22 @@ def _final_url_is_public(url: str) -> bool:
     return not host_resolves_to_non_public(urlparse(url).hostname or "")
 
 
+def _saved_download_folder(settings: dict) -> str:
+    """The download folder from settings, or the default when it is unusable.
+
+    settings.json is hand-editable: a non-string value there (a list, a
+    number) would otherwise be stringified by StringVar, and the app
+    would create a folder literally named "['C:\...']" instead of
+    using the default. A blank string is the same case — the folder
+    entry would look empty and the download would land in the default
+    only by luck of the fallback in _download.
+    """
+    folder = settings.get("download_folder")
+    if not isinstance(folder, str) or not folder.strip():
+        return str(DEFAULT_DOWNLOAD_DIR)
+    return folder
+
+
 class NoorVideoDownloaderApp(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
@@ -78,7 +94,7 @@ class NoorVideoDownloaderApp(ctk.CTk):
 
         self.url_var = ctk.StringVar()
         self.platform_var = ctk.StringVar(value="Platform: -")
-        self.folder_var = ctk.StringVar(value=self.settings.get("download_folder") or str(DEFAULT_DOWNLOAD_DIR))
+        self.folder_var = ctk.StringVar(value=_saved_download_folder(self.settings))
         self.quality_var = ctk.StringVar(value=saved_quality)
         self.progress_var = ctk.DoubleVar(value=0)
         self.speed_var = ctk.StringVar(value="Speed: -")

@@ -55,3 +55,20 @@ def test_final_url_is_not_public_when_dns_fails(monkeypatch):
 def test_final_url_is_not_public_for_non_http_scheme(monkeypatch):
     _public_dns(monkeypatch)
     assert app._final_url_is_public("ftp://i.ytimg.com/x.jpg") is False
+
+
+def test_saved_download_folder_uses_settings_value():
+    assert app._saved_download_folder({"download_folder": "D:/Videos"}) == "D:/Videos"
+
+
+def test_saved_download_folder_falls_back_for_non_string():
+    # A hand-edited settings.json could hold a list or a number here:
+    # StringVar would stringify it and the app would create a folder
+    # literally named "['C:\\...']" instead of using the default.
+    assert app._saved_download_folder({"download_folder": ["C:/Videos"]}) == str(app.DEFAULT_DOWNLOAD_DIR)
+    assert app._saved_download_folder({"download_folder": 123}) == str(app.DEFAULT_DOWNLOAD_DIR)
+
+
+def test_saved_download_folder_falls_back_when_missing_or_blank():
+    assert app._saved_download_folder({}) == str(app.DEFAULT_DOWNLOAD_DIR)
+    assert app._saved_download_folder({"download_folder": "   "}) == str(app.DEFAULT_DOWNLOAD_DIR)
