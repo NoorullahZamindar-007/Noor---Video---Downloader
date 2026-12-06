@@ -390,3 +390,78 @@ def test_now_stamp_format():
     import re
 
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", now_stamp())
+
+
+def test_find_tool_finds_nested_winget_package_on_windows(monkeypatch, tmp_path):
+    import os
+
+    import utils
+
+    # A WinGet package install lives nested under Packages/<pkg>/, with
+    # no direct hit in Links or Packages: only the recursive glob finds
+    # it, so pin that branch — the Links-hit test returns before the
+    # glob ever runs.
+    class _FakeOs:
+        def __init__(self, name):
+            self.name = name
+
+        def __getattr__(self, attr):
+            return getattr(os, attr)
+
+    monkeypatch.setattr(utils, "os", _FakeOs("nt"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(utils, "which", lambda name: None)
+    links = tmp_path / "Microsoft" / "WinGet" / "Links"
+    links.mkdir(parents=True)
+    nested = tmp_path / "Microsoft" / "WinGet" / "Packages" / "SomeTool_1.0" / "bin"
+    nested.mkdir(parents=True)
+    target = nested / "ffmpeg.exe"
+    target.write_text("fake")
+    assert find_tool("ffmpeg") == str(target)
+
+
+def test_find_tool_returns_none_when_winget_roots_hold_no_match(monkeypatch, tmp_path):
+    import os
+
+    import utils
+
+    # Links exists but is empty, and Packages does not exist at all: the
+    # scan must walk both roots (skipping the missing one) and return
+    # None, not crash or keep searching elsewhere.
+    class _FakeOs:
+        def __init__(self, name):
+            self.name = name
+
+        def __getattr__(self, attr):
+            return getattr(os, attr)
+
+    monkeypatch.setattr(utils, "os", _FakeOs("nt"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(utils, "which", lambda name: None)
+    links = tmp_path / "Microsoft" / "WinGet" / "Links"
+    links.mkdir(parents=True)
+    assert find_tool("ffmpeg") is None
+
+
+def test_open_folder_uses_startfile_on_windows(monkeypatch, tmp_path):
+    import os
+
+    import utils
+
+    # The Windows branch calls os.startfile, which does not exist on a
+    # POSIX test runner: stub it on the fake os so the branch itself is
+    # pinned, not just the Linux xdg-open path.
+    calls = []
+
+    class _FakeOs:
+        name = "nt"
+
+        def __getattr__(self, attr):
+            return getattr(os, attr)
+
+        def startfile(self, folder):
+            calls.append(folder)
+
+    monkeypatch.setattr(utils, "os", _FakeOs())
+    open_folder(tmp_path)
+    assert calls == [tmp_path]
