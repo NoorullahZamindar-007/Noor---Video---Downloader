@@ -36,7 +36,7 @@ def _final_url_is_public(url: str) -> bool:
 
 
 def _saved_download_folder(settings: dict) -> str:
-    """The download folder from settings, or the default when it is unusable.
+    r"""The download folder from settings, or the default when it is unusable.
 
     settings.json is hand-editable: a non-string value there (a list, a
     number) would otherwise be stringified by StringVar, and the app
