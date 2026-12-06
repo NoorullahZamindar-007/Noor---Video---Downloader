@@ -105,13 +105,17 @@ class _FakeOutput:
 
 
 class _FakeResponse:
-    def __init__(self, body, status_code=200, content_type="text/html", url=""):
+    def __init__(self, body, status_code=200, content_type="text/html", url="", chunks=None):
         self._body = body
         self.status_code = status_code
         self.headers = {"Content-Type": content_type}
         # requests sets .url to the final URL after following redirects;
         # the download code checks it, so the fake must carry it too.
         self.url = url
+        # Optional chunk list for iter_content: a page split across
+        # chunks (or with an empty keep-alive chunk in the middle) must
+        # be fed chunk by chunk instead of as one body.
+        self._chunks = chunks
 
     def __enter__(self):
         return self
@@ -123,7 +127,10 @@ class _FakeResponse:
         pass
 
     def iter_content(self, chunk_size=65536):
-        yield self._body
+        if self._chunks is not None:
+            yield from self._chunks
+        else:
+            yield self._body
 
 
 def _no_fetch(*args, **kwargs):
@@ -355,4 +362,235 @@ def test_reel_malformed_media_url_gets_clean_refusal(monkeypatch, tmp_path):
 
     assert "not a valid Instagram media URL" in output.text
     assert "Error:" not in output.text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_extract_playable_url_falls_back_when_escape_is_invalid():
+    # A playable_url with an escape JSON does not know (e.g. \q) fails
+    # json.loads: the fallback must still return the URL, decoding the
+    # \u0026 it does know, instead of None or a crash.
+    page = r'{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4?x=1\q\u0026y=2"}'
+    assert (
+        reel._extract_playable_url(page)
+        == "https://scontent.cdninstagram.com/v/a.mp4?x=1\\q&y=2"
+    )
+
+
+def test_reel_download_refuses_non_reel_url_without_fetching(monkeypatch):
+    # A pasted link that is not a reel must fail with the clean message
+    # before any network call, not inside the fetch.
+    monkeypatch.setattr(reel.requests, "get", _no_fetch)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://example.com/reel/ABC123/", output)
+
+    assert "Enter a public Instagram reel URL" in output.text
+
+
+def test_reel_page_non_200_is_refused(monkeypatch, tmp_path):
+    # A 404 (or any non-200) page must stop with "Failed to fetch URL"
+    # before the media is ever fetched.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    fetched = []
+
+    def fake_get(url, **kwargs):
+        fetched.append(url)
+        return _FakeResponse(b"not found", status_code=404, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "Failed to fetch URL" in output.text
+    assert fetched == ["https://www.instagram.com/reel/ABC123/"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_reel_page_skips_empty_keep_alive_chunks(monkeypatch, tmp_path):
+    # An empty chunk mid-page is a keep-alive, not data: it must be
+    # skipped, not counted toward the size cap or joined into the text.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "host_resolves_to_non_public", lambda host: False)
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    page = (
+        '{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4"}'
+    ).encode("utf-8")
+
+    def fake_get(url, **kwargs):
+        if "cdninstagram.com" in url:
+            return _FakeResponse(b"fake video bytes", content_type="video/mp4", url=url)
+        return _FakeResponse(b"", url=url, chunks=[b"", page])
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "Reel downloaded to" in output.text
+    assert (tmp_path / "ABC123.mp4").read_bytes() == b"fake video bytes"
+
+
+def test_reel_oversized_page_is_refused(monkeypatch, tmp_path):
+    # A page over the 10 MB cap must be refused before it is read into
+    # memory in full, and the media must never be fetched.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    big = b"x" * (10 * 1024 * 1024 + 1)
+    fetched = []
+
+    def fake_get(url, **kwargs):
+        fetched.append(url)
+        return _FakeResponse(big, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "page is too large" in output.text
+    assert fetched == ["https://www.instagram.com/reel/ABC123/"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_reel_page_without_video_url_is_refused(monkeypatch, tmp_path):
+    # A 200 page with no playable_url (private or removed reel) must
+    # say so instead of failing later with a confusing error.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    page = b'{"no_video_here":true}'
+
+    def fake_get(url, **kwargs):
+        return _FakeResponse(page, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "Cannot find video URL" in output.text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_reel_media_url_off_instagram_cdn_is_refused(monkeypatch, tmp_path):
+    # A playable_url pointing at an arbitrary host (a lookalike page)
+    # must get the clean "not a valid Instagram media URL" refusal,
+    # not a download attempt.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "host_resolves_to_non_public", lambda host: False)
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    page = '{"playable_url":"https://evil.example/v/a.mp4"}'.encode("utf-8")
+
+    def fake_get(url, **kwargs):
+        return _FakeResponse(page, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "not a valid Instagram media URL" in output.text
+    assert "Error:" not in output.text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_reel_without_shortcode_is_refused(monkeypatch, tmp_path):
+    # "/reel/" with nothing after it passes the reel check but has no
+    # shortcode to name the file with: refuse cleanly instead of
+    # writing a file called "reel.mp4" or crashing on the match.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "host_resolves_to_non_public", lambda host: False)
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    page = (
+        '{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4"}'
+    ).encode("utf-8")
+
+    def fake_get(url, **kwargs):
+        return _FakeResponse(page, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/", output)
+
+    assert "Could not parse a reel ID" in output.text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_reel_download_does_not_overwrite_existing_file(monkeypatch, tmp_path):
+    # A second download of the same reel must land in "ABC123 (2).mp4"
+    # and leave the first file untouched.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "host_resolves_to_non_public", lambda host: False)
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    (tmp_path / "ABC123.mp4").write_bytes(b"existing download")
+    page = (
+        '{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4"}'
+    ).encode("utf-8")
+
+    def fake_get(url, **kwargs):
+        if "cdninstagram.com" in url:
+            return _FakeResponse(b"fake video bytes", content_type="video/mp4", url=url)
+        return _FakeResponse(page, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "Reel downloaded to" in output.text
+    assert (tmp_path / "ABC123 (2).mp4").read_bytes() == b"fake video bytes"
+    assert (tmp_path / "ABC123.mp4").read_bytes() == b"existing download"
+
+
+def test_reel_non_video_media_body_is_refused(monkeypatch, tmp_path):
+    # A 200 media reply served as HTML (an error page) must be refused
+    # instead of being written to disk as a .mp4.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "host_resolves_to_non_public", lambda host: False)
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    page = (
+        '{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4"}'
+    ).encode("utf-8")
+
+    def fake_get(url, **kwargs):
+        if "cdninstagram.com" in url:
+            return _FakeResponse(b"<html>error</html>", content_type="text/html", url=url)
+        return _FakeResponse(page, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "did not return a video file" in output.text
+    assert "Reel downloaded to" not in output.text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_reel_media_over_size_cap_is_refused(monkeypatch, tmp_path):
+    # The 2 GB cap must abort the download mid-stream and leave no
+    # partial file; the cap is shrunk here so the test does not need
+    # 2 GB of fake video.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "host_resolves_to_non_public", lambda host: False)
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    monkeypatch.setattr(reel, "MAX_REEL_BYTES", 10)
+    page = (
+        '{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4"}'
+    ).encode("utf-8")
+
+    def fake_get(url, **kwargs):
+        if "cdninstagram.com" in url:
+            return _FakeResponse(b"fake video bytes", content_type="video/mp4", url=url)
+        return _FakeResponse(page, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "larger than 2 GB" in output.text
+    assert "Reel downloaded to" not in output.text
     assert list(tmp_path.iterdir()) == []
