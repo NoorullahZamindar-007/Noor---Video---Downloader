@@ -383,7 +383,13 @@ class VideoDownloader:
         text = error.lower()
         if any(word in text for word in ("private", "login", "sign in", "cookies", "members-only", "forbidden")):
             friendly = "This link appears private, login-restricted, or protected. Noor Video Downloader will not bypass restrictions."
-        elif any(word in text for word in ("removed", "deleted", "404", "not found")):
+        # A bare "404" substring used to map any error mentioning 404
+        # anywhere - a video id, a URL, a redirect target - to
+        # "removed or unavailable". Only match 404 as an actual
+        # HTTP status ("HTTP Error 404", "Error 404", "404 Not Found").
+        elif any(word in text for word in ("removed", "deleted", "not found")) or re.search(
+            r"(http error|error) 404|404 not found", text
+        ):
             friendly = "This content appears removed or unavailable."
         elif any(word in text for word in ("geo", "region", "country")):
             friendly = "This content appears region-restricted. Region locks are not bypassed."
