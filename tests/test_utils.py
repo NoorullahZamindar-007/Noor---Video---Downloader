@@ -301,6 +301,15 @@ def test_ensure_folder_reports_clear_error_when_path_is_a_file(tmp_path):
         ensure_folder(target)
 
 
+def test_ensure_folder_rejects_blank_path():
+    # Path("") resolves to ".", so a blank folder used to silently
+    # drop files into the working directory — the failure the app's
+    # own blank-folder fallback guards against in the UI.
+    for blank in ("", "   "):
+        with pytest.raises(ValueError, match="must not be empty"):
+            ensure_folder(blank)
+
+
 def test_cleanup_partial_files_tolerates_unreadable_folder(monkeypatch, tmp_path):
     # Same class as the missing-folder case, one level deeper: the
     # folder exists but iterdir() raises (permissions lost, folder

@@ -464,9 +464,13 @@ def test_audio_only_without_ffmpeg_fails_fast(monkeypatch, tmp_path):
     [
         ("ERROR: Private video", "private, login-restricted, or protected"),
         ("404 Not Found", "removed or unavailable"),
+        ("ERROR: HTTP Error 404: Not Found", "removed or unavailable"),
         ("geo-blocked in your country", "region-restricted"),
         ("Unsupported URL", "unsupported by yt-dlp"),
         ("boom", "Could not download this public media"),
+        # A "404" inside a video id or URL is not an HTTP 404: the old
+        # bare-substring match mapped it to "removed or unavailable".
+        ("ERROR: video 40412 failed: Connection reset", "Could not download this public media"),
     ],
 )
 def test_friendly_error_maps_each_failure_to_its_message(raw, expected):
@@ -495,6 +499,26 @@ def test_download_with_invalid_url_fails_before_host_check(tmp_path):
     with pytest.raises(ValueError, match="Enter a valid public http"):
         VideoDownloader().download(
             "not a url", tmp_path, "Best video", lambda status: None
+        )
+
+
+def test_download_with_blank_folder_fails_before_any_work(monkeypatch, tmp_path):
+    # ensure_folder("") used to resolve to "." and drop the file into
+    # the working directory; download() must fail fast instead, before
+    # any metadata fetch.
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+    monkeypatch.setattr(
+        VideoDownloader, "_yt_dlp", staticmethod(lambda: _fake_ytdlp(tmp_path))
+    )
+
+    with pytest.raises(ValueError, match="must not be empty"):
+        VideoDownloader().download(
+            "https://www.youtube.com/watch?v=x",
+            "",
+            "Best video",
+            lambda status: None,
         )
 
 

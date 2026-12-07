@@ -114,6 +114,14 @@ def is_partial_file(path: Path) -> bool:
 
 
 def ensure_folder(path: str | Path) -> Path:
+    # An empty path used to resolve to "." via Path(""), so a blank
+    # download folder silently dropped files into whatever directory
+    # the process was launched from — the app's own blank-folder
+    # fallback guards the UI path, but direct callers (download(),
+    # open_folder(), the output template) had no such guard. Reject
+    # it here so every caller is protected.
+    if path is None or not str(path).strip():
+        raise ValueError("Download folder must not be empty.")
     folder = Path(path).expanduser()
     # A folder path that is already a file (or cannot be created, e.g.
     # permissions) used to escape as a raw "[Errno 17] File exists"
