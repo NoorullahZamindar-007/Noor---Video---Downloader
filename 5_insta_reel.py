@@ -111,7 +111,18 @@ def download_instagram_reel(url, output_text):
         total = 0
         with requests.get(url, headers=headers, timeout=15, stream=True) as page:
             if page.status_code != 200:
-                output_text.insert(tk.END, "❌ Failed to fetch URL. Make sure the link is public.\n")
+                # Every non-200 used to say "make sure the link is
+                # public", but the most common non-200 here is 429:
+                # Instagram rate-limiting, where retrying immediately
+                # just gets limited again. Tell the user to wait
+                # instead; other statuses keep the public-link hint.
+                if page.status_code == 429:
+                    message = "❌ Instagram is rate-limiting requests right now. Wait a few minutes and try again.\n"
+                elif page.status_code in (403, 404):
+                    message = "❌ Failed to fetch URL. Make sure the link is public.\n"
+                else:
+                    message = f"❌ Failed to fetch URL (HTTP {page.status_code}). Make sure the link is public.\n"
+                output_text.insert(tk.END, message)
                 return
             # requests follows redirects silently, so the host check
             # above covered the URL the user pasted, not where it ended

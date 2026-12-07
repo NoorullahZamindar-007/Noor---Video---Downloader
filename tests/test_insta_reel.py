@@ -408,6 +408,26 @@ def test_reel_page_non_200_is_refused(monkeypatch, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_reel_rate_limited_429_says_to_wait(monkeypatch, tmp_path):
+    # A 429 is Instagram rate-limiting, not a private link: the old
+    # message sent the user to retry immediately, which just got
+    # limited again.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+
+    def fake_get(url, **kwargs):
+        return _FakeResponse(b"", status_code=429, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "rate-limiting" in output.text
+    assert "Wait a few minutes" in output.text
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_reel_page_skips_empty_keep_alive_chunks(monkeypatch, tmp_path):
     # An empty chunk mid-page is a keep-alive, not data: it must be
     # skipped, not counted toward the size cap or joined into the text.
