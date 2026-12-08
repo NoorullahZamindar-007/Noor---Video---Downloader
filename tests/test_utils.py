@@ -177,6 +177,11 @@ def test_cleanup_partial_files_removes_partials_only(tmp_path):
     (tmp_path / f"{base}.mp4.ytdl").write_text("partial")
     (tmp_path / f"{base}.mp4").write_text("finished")
     (tmp_path / "Other Video [best].mp4.part").write_text("unrelated")
+    # A repeat download shares the base as a prefix ("My Video [best]
+    # (1).mp4.part"): the old bare-prefix match deleted its resumable
+    # partial when the first download failed, so the next run restarted
+    # from zero. It must survive.
+    (tmp_path / f"{base} (1).mp4.part").write_text("other download's partial")
 
     cleanup_partial_files(tmp_path, base)
 
@@ -184,6 +189,7 @@ def test_cleanup_partial_files_removes_partials_only(tmp_path):
     assert not (tmp_path / f"{base}.mp4.ytdl").exists()
     assert (tmp_path / f"{base}.mp4").exists()
     assert (tmp_path / "Other Video [best].mp4.part").exists()
+    assert (tmp_path / f"{base} (1).mp4.part").exists()
 
 
 def test_cleanup_partial_files_tolerates_missing_folder(tmp_path):

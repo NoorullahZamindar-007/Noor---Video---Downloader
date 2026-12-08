@@ -77,7 +77,14 @@ def cleanup_partial_files(download_folder: str | Path, base_filename: str) -> No
     except OSError:
         return
     for path in entries:
-        if path.is_file() and path.name.startswith(safe_base) and is_partial_file(path):
+        # Match on a dot boundary, not a bare prefix: repeat downloads
+        # are named "Title [best]", "Title [best] (1)", "Title [best]
+        # (2)", so a bare startswith deleted the (1) download's
+        # resumable partial when the first download failed or was
+        # cancelled. Partials are always "{base}.mp4.part",
+        # "{base}.mp4.part-FragN", "{base}.mp4.ytdl", ... — all start
+        # with base + ".", the same boundary _final_path uses.
+        if path.is_file() and (path.name == safe_base or path.name.startswith(safe_base + ".")) and is_partial_file(path):
             try:
                 path.unlink()
             except OSError:
