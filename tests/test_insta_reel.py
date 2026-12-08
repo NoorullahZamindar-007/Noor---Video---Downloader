@@ -188,6 +188,30 @@ def test_reel_download_happy_path_with_mocked_network(monkeypatch, tmp_path):
     assert (tmp_path / "ABC123.mp4").read_bytes() == b"fake video bytes"
 
 
+def test_reel_reserved_device_shortcode_gets_suffixed(monkeypatch, tmp_path):
+    # A shortcode can be a Windows reserved device name: open("CON.mp4",
+    # "wb") fails with Errno 22, so that reel could never download.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "host_resolves_to_non_public", lambda host: False)
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    page = (
+        '{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4"}'
+    ).encode("utf-8")
+
+    def fake_get(url, **kwargs):
+        if "cdninstagram.com" in url:
+            return _FakeResponse(b"fake video bytes", content_type="video/mp4", url=url)
+        return _FakeResponse(page, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/CON/", output)
+
+    assert "Reel downloaded to" in output.text
+    assert (tmp_path / "CON_.mp4").read_bytes() == b"fake video bytes"
+
+
 def test_reel_page_redirect_off_instagram_is_refused(monkeypatch, tmp_path):
     # requests follows redirects silently: the host check on the pasted
     # URL does not cover where it ends up, so a redirect to another

@@ -185,6 +185,16 @@ def download_instagram_reel(url, output_text):
             output_text.insert(tk.END, "❌ Could not parse a reel ID from the URL.\n")
             return
         base_name = re.sub(r"[^A-Za-z0-9_-]", "_", shortcode_match.group(1))
+        # A shortcode can be a Windows reserved device name (CON, PRN,
+        # AUX, NUL, COM1-9, LPT1-9): those names are reserved with or
+        # without an extension, so open("CON.mp4", "wb") fails with
+        # Errno 22 and that reel could never download. Suffix it.
+        if base_name.upper() in {
+            "CON", "PRN", "AUX", "NUL",
+            *(f"COM{i}" for i in range(1, 10)),
+            *(f"LPT{i}" for i in range(1, 10)),
+        }:
+            base_name += "_"
         # Save next to the main app's downloads, not in whatever folder
         # the process happened to launch from — a bare relative name
         # used to land the reel in the repo folder or a terminal's CWD
