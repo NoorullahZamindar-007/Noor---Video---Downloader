@@ -452,6 +452,26 @@ def test_reel_rate_limited_429_says_to_wait(monkeypatch, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_reel_page_unexpected_status_reports_the_status(monkeypatch, tmp_path):
+    # 429 and 403/404 have their own messages; any other non-200 (a 500
+    # from Instagram's servers, say) must report the status it actually
+    # got instead of the generic "make sure the link is public" hint,
+    # which would send the user chasing a link problem that is not there.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+
+    def fake_get(url, **kwargs):
+        return _FakeResponse(b"", status_code=500, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "Failed to fetch URL (HTTP 500)" in output.text
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_reel_page_skips_empty_keep_alive_chunks(monkeypatch, tmp_path):
     # An empty chunk mid-page is a keep-alive, not data: it must be
     # skipped, not counted toward the size cap or joined into the text.
