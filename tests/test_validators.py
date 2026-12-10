@@ -6,6 +6,7 @@ regression in e.g. _is_non_public_host would have shipped silently.
 """
 
 import socket
+from pathlib import Path
 
 import pytest
 
@@ -156,3 +157,17 @@ def test_resolve_host_status_unresolvable_for_overlong_label(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", _boom)
     assert resolve_host_status("a" * 300 + ".com") == "unresolvable"
     assert host_resolves_to_non_public("a" * 300 + ".com") is True
+
+
+def test_module_main_block_runs_as_a_script():
+    # The __main__ assert block at the bottom of validators.py is the
+    # module's original smoke test, but it only runs when the file is
+    # executed directly — never under pytest — so a regression in one
+    # of its asserts (or a typo in the block itself) shipped silently.
+    # Execute the file as __main__ in-process (runpy, so coverage
+    # counts it) and pin a clean run; the individual behaviours are
+    # pinned above, this pins that the block itself still runs.
+    import runpy
+
+    module = Path(__file__).resolve().parent.parent / "validators.py"
+    runpy.run_path(str(module), run_name="__main__")

@@ -5,6 +5,8 @@ These were previously only covered by `__main__` assert blocks that run
 only when the file is executed directly, never in CI or via pytest.
 """
 
+from pathlib import Path
+
 import pytest
 
 from utils import (
@@ -480,3 +482,17 @@ def test_open_folder_uses_startfile_on_windows(monkeypatch, tmp_path):
     monkeypatch.setattr(utils, "os", _FakeOs())
     open_folder(tmp_path)
     assert calls == [tmp_path]
+
+
+def test_module_main_block_runs_as_a_script():
+    # The __main__ assert block at the bottom of utils.py is the
+    # module's original smoke test, but it only runs when the file is
+    # executed directly — never under pytest — so a regression in one
+    # of its asserts (or a typo in the block itself) shipped silently.
+    # Execute the file as __main__ in-process (runpy, so coverage
+    # counts it) and pin a clean run; the individual behaviours are
+    # pinned above, this pins that the block itself still runs.
+    import runpy
+
+    module = Path(__file__).resolve().parent.parent / "utils.py"
+    runpy.run_path(str(module), run_name="__main__")
