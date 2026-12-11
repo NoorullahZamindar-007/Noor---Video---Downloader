@@ -465,6 +465,13 @@ def test_audio_only_without_ffmpeg_fails_fast(monkeypatch, tmp_path):
         ("ERROR: Private video", "private, login-restricted, or protected"),
         ("404 Not Found", "removed or unavailable"),
         ("ERROR: HTTP Error 404: Not Found", "removed or unavailable"),
+        # A 429 is rate-limiting, not a dead link: tell the user to
+        # wait instead of re-checking a URL that was fine.
+        ("ERROR: HTTP Error 429: Too Many Requests", "rate-limiting"),
+        ("ERROR: HTTP Error 429", "rate-limiting"),
+        # A "429" inside a video id or URL is not an HTTP 429, same as
+        # the 404 case above.
+        ("ERROR: video 42912 failed: Connection reset", "Could not download this public media"),
         ("geo-blocked in your country", "region-restricted"),
         ("Unsupported URL", "unsupported by yt-dlp"),
         ("boom", "Could not download this public media"),

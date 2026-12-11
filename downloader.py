@@ -391,6 +391,16 @@ class VideoDownloader:
             r"(http error|error) 404|404 not found", text
         ):
             friendly = "This content appears removed or unavailable."
+        # A 429 is the service rate-limiting, not a dead link: the reel
+        # script already tells users to wait on a 429, but the main
+        # downloader mapped it to the generic "check the URL" message,
+        # which sent users re-checking a URL that was fine. Match 429
+        # as an HTTP status (like the 404 branch above), not as a bare
+        # substring -- a video id can contain 429.
+        elif "too many requests" in text or re.search(
+            r"(http error|error) 429|429 too many requests", text
+        ):
+            friendly = "The service is rate-limiting requests right now. Wait a few minutes and try again."
         elif any(word in text for word in ("geo", "region", "country")):
             friendly = "This content appears region-restricted. Region locks are not bypassed."
         elif "unsupported url" in text:
