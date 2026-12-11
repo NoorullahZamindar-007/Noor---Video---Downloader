@@ -51,6 +51,14 @@ def _is_non_public_host(host: str) -> bool:
             ip = ip_address(socket.inet_ntoa(socket.inet_aton(host)))
         except OSError:
             return False
+    # An IPv4-mapped IPv6 address (::ffff:8.8.8.8) is the IPv4 address
+    # it wraps: ipaddress marks the whole ::ffff:0:0/96 range reserved,
+    # so the check below rejected every mapped address — including
+    # public ones — even though only the wrapped address decides
+    # whether the host is private. Judge the mapped IPv4 address
+    # instead; a mapped loopback (::ffff:127.0.0.1) still fails.
+    if ip.version == 6 and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
     return (
         ip.is_private
         or ip.is_loopback
@@ -165,6 +173,11 @@ if __name__ == "__main__":
     assert not validate_url("http://0177.0.0.1/x")[0]
     assert not validate_url("http://127.1/x")[0]
     assert validate_url("http://134744072/x")[0]
+    # IPv4-mapped IPv6: judge the wrapped address, not the wrapper —
+    # a mapped public address passes, a mapped private one does not.
+    assert validate_url("http://[::ffff:8.8.8.8]/x")[0]
+    assert not validate_url("http://[::ffff:127.0.0.1]/x")[0]
+    assert not validate_url("http://[::ffff:192.168.1.1]/x")[0]
     assert not validate_url("http://[::1/video")[0]
     assert not validate_url("https://[256.256.256.256]/x")[0]
     assert detect_platform("http://[::1/video") == "-"

@@ -27,6 +27,10 @@ from validators import (
         # A public address in decimal inet_aton form (8.8.8.8) must
         # still pass: the check rejects the address, not the notation.
         "http://134744072/video",
+        # An IPv4-mapped IPv6 literal wraps a public IPv4 address, so
+        # it must pass too — the whole ::ffff:0:0/96 range used to be
+        # rejected as "reserved" regardless of the wrapped address.
+        "http://[::ffff:8.8.8.8]/video",
     ],
 )
 def test_validate_url_accepts_public_media_urls(url):
@@ -58,6 +62,12 @@ def test_validate_url_accepts_public_media_urls(url):
         "http://0.0.0.0./video",
         "http://[::1]/video",
         "http://192.168.1.10/video",
+        # IPv4-mapped IPv6 of a private/loopback address is still that
+        # private address: only the wrapped address changed, not the
+        # verdict.
+        "http://[::ffff:127.0.0.1]/video",
+        "http://[::ffff:192.168.1.1]/video",
+        "http://[::ffff:0a00:1]/video",
         "http://[::1/video",
         "https://[256.256.256.256]/x",
         "ftp://youtube.com/watch?v=abc",
