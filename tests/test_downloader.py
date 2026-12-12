@@ -260,6 +260,28 @@ def test_simple_formats_ignores_malformed_format_entries():
     assert labels == ["720p mp4", "480p webm"]
 
 
+def test_simple_formats_sanitises_height_and_ext_and_skips_storyboards():
+    # The entries themselves can be dicts with unusable fields: a float,
+    # negative, or bool height rendered as "720.0p" / "-720p" / "Truep",
+    # a non-string ext as "720p 123", and a storyboard format (neither
+    # audio nor video) was listed as a pickable "144p mhtml" quality.
+    labels = VideoDownloader._simple_formats(
+        {
+            "formats": [
+                {"height": 720.0, "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a"},
+                {"height": -480, "ext": "webm", "vcodec": "vp9", "acodec": "opus"},
+                {"height": True, "ext": "mkv", "vcodec": "avc1", "acodec": "mp4a"},
+                {"height": 360, "ext": 123, "vcodec": "avc1", "acodec": "mp4a"},
+                {"height": 144, "ext": "mhtml", "vcodec": "none", "acodec": "none"},
+                # Codecs merely omitted (not "none") still list normally.
+                {"height": 240, "ext": "mp4"},
+            ]
+        }
+    )
+
+    assert labels == ["720p mp4", "webm", "mkv", "360p", "240p mp4"]
+
+
 def test_simple_formats_returns_empty_for_non_list_formats():
     # A non-list "formats" value (a dict, a string) used to crash the
     # same loop; an empty quality list is the right fallback.

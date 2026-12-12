@@ -293,12 +293,28 @@ class VideoDownloader:
         for item in formats:
             if not isinstance(item, dict):
                 continue
-            height = item.get("height")
-            # yt-dlp does not guarantee "ext" on every format; a missing
-            # extension previously produced labels like "720p None".
-            ext = item.get("ext") or ""
             acodec = item.get("acodec")
             vcodec = item.get("vcodec")
+            if vcodec == "none" and acodec == "none":
+                # Neither audio nor video (e.g. a storyboard format):
+                # it is not a quality the user can pick, so it must not
+                # be listed as one ("144p mhtml"). A format that merely
+                # omits its codecs (None) is still listed below.
+                continue
+            height = item.get("height")
+            # Height is not guaranteed to be a clean int either: a float,
+            # a negative value, or a bool used to render as "720.0p",
+            # "-720p", or "Truep". Keep only a positive whole number of
+            # pixels (an integral float still counts).
+            if isinstance(height, float) and height.is_integer():
+                height = int(height)
+            if isinstance(height, bool) or not isinstance(height, int) or height <= 0:
+                height = None
+            # yt-dlp does not guarantee "ext" on every format; a missing
+            # extension previously produced labels like "720p None", and
+            # a non-string one produced "720p 123".
+            ext = item.get("ext")
+            ext = ext.strip() if isinstance(ext, str) else ""
             label = f"{height}p {ext}".strip() if height else ext
             if vcodec == "none" and acodec != "none":
                 label = f"audio {ext}".strip() or "audio"
