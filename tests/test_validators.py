@@ -31,6 +31,8 @@ from validators import (
         # it must pass too — the whole ::ffff:0:0/96 range used to be
         # rejected as "reserved" regardless of the wrapped address.
         "http://[::ffff:8.8.8.8]/video",
+        # A normal explicit port is fine; only invalid ones are rejected.
+        "https://youtube.com:443/watch?v=abc",
     ],
 )
 def test_validate_url_accepts_public_media_urls(url):
@@ -70,6 +72,13 @@ def test_validate_url_accepts_public_media_urls(url):
         "http://[::ffff:0a00:1]/video",
         "http://[::1/video",
         "https://[256.256.256.256]/x",
+        # urlparse only raises for a bad port when .port is read, so
+        # these used to validate and then fail inside yt-dlp/requests
+        # with a raw port error. Port 0 parses but cannot be connected
+        # to, so it is rejected too.
+        "https://youtube.com:99999/watch?v=abc",
+        "https://youtube.com:abc/watch?v=abc",
+        "https://youtube.com:0/watch?v=abc",
         "ftp://youtube.com/watch?v=abc",
     ],
 )

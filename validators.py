@@ -135,6 +135,18 @@ def validate_url(url: str) -> tuple[bool, str]:
         # Never hand embedded credentials to yt-dlp; they would be sent to
         # the media host (and possibly logged) as part of the request.
         return False, "URLs must not contain a username or password."
+    try:
+        port = parsed.port
+    except ValueError:
+        # urlparse only raises for the port when it is read, not when the
+        # URL is parsed: "youtube.com:99999" and "youtube.com:abc" used
+        # to validate fine here and then fail inside yt-dlp/requests
+        # with a raw port error instead of this clean message.
+        return False, "Enter a valid public http(s) media URL."
+    if port is not None and not 1 <= port <= 65535:
+        # Port 0 parses but is reserved and cannot be connected to; it
+        # is the one out-of-range value urlparse itself does not reject.
+        return False, "Enter a valid public http(s) media URL."
     if _is_non_public_host(parsed.hostname or ""):
         return False, "Local or private URLs are not supported."
     return True, ""
@@ -180,6 +192,12 @@ if __name__ == "__main__":
     assert not validate_url("http://[::ffff:192.168.1.1]/x")[0]
     assert not validate_url("http://[::1/video")[0]
     assert not validate_url("https://[256.256.256.256]/x")[0]
+    # An invalid port only raises when urlparse's .port is read, so it
+    # must be checked explicitly; a normal explicit port still passes.
+    assert not validate_url("https://youtube.com:99999/watch?v=abc")[0]
+    assert not validate_url("https://youtube.com:abc/watch?v=abc")[0]
+    assert not validate_url("https://youtube.com:0/watch?v=abc")[0]
+    assert validate_url("https://youtube.com:443/watch?v=abc")[0]
     assert detect_platform("http://[::1/video") == "-"
     assert detect_platform(None) == "-"
     assert detect_platform("https://www.instagram.com/reel/abc/") == "Instagram"
