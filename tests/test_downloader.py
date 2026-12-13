@@ -1120,3 +1120,25 @@ def test_audio_download_uses_mp3_postprocessor_and_adds_ffmpeg_dir_once(
         progress=lambda status: None,
     )
     assert os.environ["PATH"] == "/usr/bin" + os.pathsep + "/tmp/bin"
+
+
+def test_download_cancelled_during_dns_check(monkeypatch, tmp_path):
+    # download() reset the cancel flag AFTER the DNS check, so a Cancel
+    # pressed during that (potentially slow) check was cleared and the
+    # download ran anyway. get_info() already reset first.
+    downloader = VideoDownloader()
+
+    def cancel_then_public(host):
+        downloader.cancel()
+        return "public"
+
+    monkeypatch.setattr(downloader_module, "resolve_host_status", cancel_then_public)
+
+    with pytest.raises(downloader_module.DownloadCancelled):
+        downloader.download(
+            "https://www.youtube.com/watch?v=abc",
+            tmp_path,
+            "Best video",
+            progress=lambda status: None,
+        )
+    assert list(tmp_path.iterdir()) == []

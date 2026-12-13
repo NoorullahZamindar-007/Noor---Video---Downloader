@@ -150,10 +150,15 @@ class VideoDownloader:
                 f"Choose one of: {', '.join(QUALITY_FORMATS)}."
             )
 
+        # Reset before the DNS check, like get_info(): the check can
+        # take seconds, and a Cancel pressed during it used to be
+        # cleared by the reset below, so the download ran anyway.
+        self.reset()
         _check_public_host(url)
+        if self._cancel.is_set():
+            raise DownloadCancelled("Download cancelled.")
 
         ytdlp = self._yt_dlp()
-        self.reset()
         output_dir = ensure_folder(folder)
 
         if quality == "Audio only MP3" and not has_ffmpeg():
