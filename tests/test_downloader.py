@@ -1142,3 +1142,18 @@ def test_download_cancelled_during_dns_check(monkeypatch, tmp_path):
             progress=lambda status: None,
         )
     assert list(tmp_path.iterdir()) == []
+
+
+def test_final_path_never_returns_a_directory(tmp_path):
+    # exists() accepted a directory carrying the output name, so the
+    # app reported "Saved: <dir>" while the real file sat beside it.
+    (tmp_path / "Test Video [best].mp4").mkdir()
+    finished = tmp_path / "Test Video [best].webm"
+    finished.write_text("finished")
+
+    assert VideoDownloader._final_path(
+        {"requested_downloads": [{"filepath": str(tmp_path / "Test Video [best].mp4")}]},
+        tmp_path,
+        "Test Video [best]",
+        "best",
+    ) == finished

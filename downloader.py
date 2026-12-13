@@ -330,6 +330,8 @@ class VideoDownloader:
 
     @staticmethod
     def _final_path(info: dict, output_dir: Path, base_filename: str, quality_label: str) -> Path:
+        # is_file(), not exists(): a directory carrying the output
+        # name was returned as the downloaded file ("Saved: <dir>").
         for item in info.get("requested_downloads") or []:
             # yt-dlp's info dict is untrusted input here: a malformed
             # entry (a string instead of a dict, a non-string filepath)
@@ -340,14 +342,14 @@ class VideoDownloader:
             path = item.get("filepath")
             if isinstance(path, str) and path:
                 candidate = Path(path)
-                if candidate.exists():
+                if candidate.is_file():
                     return candidate
         path = info.get("filepath")
-        if isinstance(path, str) and path and Path(path).exists():
+        if isinstance(path, str) and path and Path(path).is_file():
             return Path(path)
         if quality_label == "audio-mp3":
             mp3 = output_dir / f"{base_filename}.mp3"
-            if mp3.exists():
+            if mp3.is_file():
                 return mp3
         prefix = f"{base_filename}."
         try:
@@ -391,7 +393,7 @@ class VideoDownloader:
         # and log a history entry for a file that does not exist, so
         # fail loudly instead of claiming a success the user cannot open.
         fallback = output_dir / base_filename
-        if fallback.exists():
+        if fallback.is_file():
             return fallback
         raise RuntimeError(
             "Download finished but the output file could not be found in "
