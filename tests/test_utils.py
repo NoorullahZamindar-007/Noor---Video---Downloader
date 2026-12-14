@@ -65,6 +65,10 @@ def test_format_bytes():
     # instead of falling through to the dead code after the loop.
     assert format_bytes(1024**5) == "1.0 PB"
     assert format_bytes(1024**5 * 2) == "2.0 PB"
+    # float(10**400) raises OverflowError, not ValueError: a huge-int
+    # size crashed here even though format_duration reports the same
+    # value as "Unknown".
+    assert format_bytes(10**400) == "-"
 
 
 def test_format_eta():

@@ -231,9 +231,12 @@ def format_duration(seconds: int | float | None) -> str:
 def format_bytes(value: int | float | None) -> str:
     # Same guard as format_duration: a negative, NaN, infinite, or
     # non-numeric size used to render as "-90.0 B" or "nan B".
+    # OverflowError too: float(10**400) raises it, not ValueError, so
+    # a huge-int size crashed here even though format_duration (which
+    # already catches it) reported the same value as "Unknown".
     try:
         size = float(value) if value is not None else 0.0
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return "-"
     if size <= 0 or size != size or size == float("inf"):
         return "-"
