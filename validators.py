@@ -97,6 +97,12 @@ def resolve_host_status(host: str) -> str:
         # raw error instead of the friendly "could not resolve the host"
         # message, even though the host simply cannot be looked up.
         return "unresolvable"
+    if not infos:
+        # No addresses at all is not a public host: the loop below
+        # never ran, so an empty result used to fall through to
+        # "public" and let the fetch proceed to a host DNS could not
+        # place. Report it like any other failed lookup.
+        return "unresolvable"
     for _family, _type, _proto, _canon, sockaddr in infos:
         if _is_non_public_host(sockaddr[0]):
             return "non-public"

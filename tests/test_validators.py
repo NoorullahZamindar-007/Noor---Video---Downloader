@@ -190,3 +190,11 @@ def test_module_main_block_runs_as_a_script():
 
     module = Path(__file__).resolve().parent.parent / "validators.py"
     runpy.run_path(str(module), run_name="__main__")
+
+
+def test_resolve_host_status_unresolvable_when_dns_returns_no_addresses(monkeypatch):
+    # An empty getaddrinfo result is not a public host: the address
+    # loop never ran, so it used to fall through to "public" and let
+    # the fetch proceed to a host DNS could not place.
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port: [])
+    assert resolve_host_status("example.com") == "unresolvable"
