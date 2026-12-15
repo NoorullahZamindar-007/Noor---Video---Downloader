@@ -45,10 +45,14 @@ def _is_instagram_reel_url(url: str) -> bool:
     # "Enter a public Instagram reel URL" message.
     # Mobile-web links use subdomains such as m.instagram.com; accept any
     # Instagram subdomain, not just the bare host and www.
+    # Instagram also shares reels as /reels/<id>/, which the old
+    # "/reel/" substring check rejected; and /reel/ with no shortcode
+    # passed, only to fail after the page had been fetched. Require
+    # a shortcode up front, in either path shape.
     return (
         parsed.scheme in {"http", "https"}
         and _is_instagram_host(host)
-        and "/reel/" in parsed.path
+        and re.search(r"/reels?/[A-Za-z0-9_-]+", parsed.path) is not None
     )
 
 
@@ -180,7 +184,7 @@ def download_instagram_reel(url, output_text):
         # Extract the reel shortcode robustly: url.split("/")[-2] breaks when
         # the URL has no trailing slash (".../reel/ABC123" -> "reel.mp4") and
         # keeps query strings that are illegal in filenames.
-        shortcode_match = re.search(r"/reel/([A-Za-z0-9_-]+)", url)
+        shortcode_match = re.search(r"/reels?/([A-Za-z0-9_-]+)", url)
         if not shortcode_match:
             output_text.insert(tk.END, "❌ Could not parse a reel ID from the URL.\n")
             return

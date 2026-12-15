@@ -27,6 +27,9 @@ _is_instagram_reel_url = reel._is_instagram_reel_url
         # with "Enter a public Instagram reel URL".
         "https://m.instagram.com/reel/ABC123/",
         "http://www.instagram.com/reel/ABC123/",
+        # Instagram's own share links also use the plural /reels/<id>/
+        # shape, which used to be rejected as not a reel URL.
+        "https://www.instagram.com/reels/ABC123/",
     ],
 )
 def test_accepts_instagram_reel_urls(url):
@@ -47,6 +50,10 @@ def test_accepts_instagram_reel_urls(url):
         "https://instagram.com.evil.example/reel/ABC123/",
         # A non-http(s) scheme has no requests adapter for it.
         "ftp://instagram.com/reel/ABC123/",
+        # A reel path with no shortcode can never download; reject it
+        # up front instead of after fetching the page.
+        "https://www.instagram.com/reel/",
+        "https://www.instagram.com/reels/",
         # Malformed URL that urlparse rejects.
         "http://[::1/reel/ABC123/",
     ],
@@ -560,9 +567,9 @@ def test_reel_media_url_off_instagram_cdn_is_refused(monkeypatch, tmp_path):
 
 
 def test_reel_without_shortcode_is_refused(monkeypatch, tmp_path):
-    # "/reel/" with nothing after it passes the reel check but has no
-    # shortcode to name the file with: refuse cleanly instead of
-    # writing a file called "reel.mp4" or crashing on the match.
+    # "/reel/" with nothing after it has no shortcode to name the
+    # file with: it is now refused by the URL check up front, before
+    # any page fetch, instead of after downloading the page.
     monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
     monkeypatch.setattr(reel, "host_resolves_to_non_public", lambda host: False)
     monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
@@ -570,7 +577,10 @@ def test_reel_without_shortcode_is_refused(monkeypatch, tmp_path):
         '{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4"}'
     ).encode("utf-8")
 
+    fetched = []
+
     def fake_get(url, **kwargs):
+        fetched.append(url)
         return _FakeResponse(page, url=url)
 
     monkeypatch.setattr(reel.requests, "get", fake_get)
@@ -578,7 +588,8 @@ def test_reel_without_shortcode_is_refused(monkeypatch, tmp_path):
 
     reel.download_instagram_reel("https://www.instagram.com/reel/", output)
 
-    assert "Could not parse a reel ID" in output.text
+    assert "Enter a public Instagram reel URL" in output.text
+    assert fetched == []
     assert list(tmp_path.iterdir()) == []
 
 
