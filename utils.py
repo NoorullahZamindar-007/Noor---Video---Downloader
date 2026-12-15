@@ -34,7 +34,18 @@ def sanitize_filename(title: str, fallback: str = "download") -> str:
     if not isinstance(title, str):
         title = str(title)
     cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", title).strip(" ._")
-    return (cleaned or fallback)[:160] 
+    name = (cleaned or fallback)[:160]
+    # The 160 cap counts characters, not bytes: 160 Pashto/Arabic
+    # characters are 320 UTF-8 bytes and 160 emoji 640, past the
+    # 255-byte filename limit once the quality label, counter,
+    # extension and .part-FragN suffixes are appended - the download
+    # then failed with ENAMETOOLONG after the metadata fetch. Also
+    # cap at 180 bytes, leaving room for those suffixes; ASCII names
+    # are unchanged (160 chars < 180 bytes).
+    encoded = name.encode("utf-8")
+    if len(encoded) > 180:
+        name = encoded[:180].decode("utf-8", errors="ignore").strip(" ._")
+    return name or fallback
 
 
 safe_filename = sanitize_filename

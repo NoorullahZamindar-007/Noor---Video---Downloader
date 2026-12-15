@@ -37,6 +37,11 @@ def test_sanitize_filename():
     assert sanitize_filename(12345) == "12345"
     assert sanitize_filename("") == "download"
     assert sanitize_filename("a" * 200) == "a" * 160
+    # The character cap alone let long non-ASCII titles exceed the
+    # 255-byte filename limit (160 Pashto chars = 320 bytes, 160
+    # emoji = 640) once label/extension/partial suffixes were added.
+    assert len(sanitize_filename("پ" * 200).encode("utf-8")) <= 180
+    assert len(sanitize_filename("🎬" * 200).encode("utf-8")) <= 180
 
 
 def test_format_duration():
