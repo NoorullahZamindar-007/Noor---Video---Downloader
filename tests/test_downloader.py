@@ -495,6 +495,16 @@ def test_audio_only_without_ffmpeg_fails_fast(monkeypatch, tmp_path):
         # the 404 case above.
         ("ERROR: video 42912 failed: Connection reset", "Could not download this public media"),
         ("geo-blocked in your country", "region-restricted"),
+        (
+            "ERROR: The uploader has not made this video available in your country",
+            "region-restricted",
+        ),
+        ("ERROR: Geoblocked", "region-restricted"),
+        # Bare "geo"/"country" substrings in ordinary words are not a
+        # region lock: the old match reported these unrelated failures
+        # as region-restricted.
+        ("ERROR: geography lecture failed: Connection reset", "Could not download this public media"),
+        ("ERROR: country music compilation failed", "Could not download this public media"),
         ("Unsupported URL", "unsupported by yt-dlp"),
         ("boom", "Could not download this public media"),
         # A "404" inside a video id or URL is not an HTTP 404: the old

@@ -424,7 +424,27 @@ class VideoDownloader:
             r"(http error|error) 429|429 too many requests", text
         ):
             friendly = "The service is rate-limiting requests right now. Wait a few minutes and try again."
-        elif any(word in text for word in ("geo", "region", "country")):
+        # Bare "geo"/"region"/"country" substrings also match ordinary
+        # words in a title or error ("geography", "country music"), so
+        # an unrelated failure was reported as a region lock. Match
+        # only the restriction phrasings yt-dlp actually emits.
+        elif any(
+            phrase in text
+            for phrase in (
+                "geo-block",
+                "geoblock",
+                "geo block",
+                "geo-restrict",
+                "georestrict",
+                "region-lock",
+                "region lock",
+                "region-restrict",
+                "region restrict",
+                "in your country",
+                "in your region",
+                "in your location",
+            )
+        ):
             friendly = "This content appears region-restricted. Region locks are not bypassed."
         elif "unsupported url" in text:
             friendly = "This URL is unsupported by yt-dlp."
