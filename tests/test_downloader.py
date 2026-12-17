@@ -494,6 +494,20 @@ def test_audio_only_without_ffmpeg_fails_fast(monkeypatch, tmp_path):
         # A "429" inside a video id or URL is not an HTTP 429, same as
         # the 404 case above.
         ("ERROR: video 42912 failed: Connection reset", "Could not download this public media"),
+        # A bare 401/403 status means the same login/protected
+        # restriction as the "private"/"forbidden" keywords, but with
+        # no such wording present it used to fall through to the
+        # generic "check the URL" message.
+        ("ERROR: HTTP Error 401: Unauthorized", "private, login-restricted, or protected"),
+        ("ERROR: HTTP Error 403", "private, login-restricted, or protected"),
+        # 410 Gone is removed content with stronger wording than 404.
+        ("ERROR: HTTP Error 410: Gone", "removed or unavailable"),
+        ("ERROR: HTTP Error 410", "removed or unavailable"),
+        # A "401"/"403"/"410" inside a video id is not an HTTP status,
+        # same as the 404/429 cases.
+        ("ERROR: video 40112 failed: Connection reset", "Could not download this public media"),
+        ("ERROR: video 40312 failed: Connection reset", "Could not download this public media"),
+        ("ERROR: video 41012 failed: Connection reset", "Could not download this public media"),
         ("geo-blocked in your country", "region-restricted"),
         (
             "ERROR: The uploader has not made this video available in your country",

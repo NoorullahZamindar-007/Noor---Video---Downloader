@@ -404,14 +404,25 @@ class VideoDownloader:
     def _friendly_error(error: str, include_raw: bool = False) -> str: 
         error = re.sub(r"\x1b\[[0-9;]*m", "", error).strip()
         text = error.lower()
-        if any(word in text for word in ("private", "login", "sign in", "cookies", "members-only", "forbidden")):
+        # A bare 401/403 status (no "Forbidden"/"Unauthorized" wording
+        # for the keyword check to catch) used to fall through to the
+        # generic "check the URL" message, even though it means the
+        # same login/protected restriction as the keywords below.
+        # Match them as HTTP statuses only, like 404/429 below -- a
+        # video id can contain 401 or 403.
+        if any(word in text for word in ("private", "login", "sign in", "cookies", "members-only", "forbidden")) or re.search(
+            r"(http error|error) 40[13]|401 unauthorized|403 forbidden", text
+        ):
             friendly = "This link appears private, login-restricted, or protected. Noor Video Downloader will not bypass restrictions."
         # A bare "404" substring used to map any error mentioning 404
         # anywhere - a video id, a URL, a redirect target - to
         # "removed or unavailable". Only match 404 as an actual
         # HTTP status ("HTTP Error 404", "Error 404", "404 Not Found").
+        # 410 Gone is the same case with stronger wording -- the
+        # content was there and was deliberately removed -- and used
+        # to fall through to the generic message.
         elif any(word in text for word in ("removed", "deleted", "not found")) or re.search(
-            r"(http error|error) 404|404 not found", text
+            r"(http error|error) (404|410)|404 not found|410 gone", text
         ):
             friendly = "This content appears removed or unavailable."
         # A 429 is the service rate-limiting, not a dead link: the reel
