@@ -49,10 +49,16 @@ def _is_instagram_reel_url(url: str) -> bool:
     # "/reel/" substring check rejected; and /reel/ with no shortcode
     # passed, only to fail after the page had been fetched. Require
     # a shortcode up front, in either path shape.
+    # validate_url() too: the host/path checks alone accepted embedded
+    # credentials ("https://user:secret@instagram.com/reel/..."),
+    # which requests would then send to Instagram, and invalid ports
+    # ("instagram.com:99999"), which failed inside requests with a raw
+    # port error. The main app rejects both up front; do the same here.
     return (
         parsed.scheme in {"http", "https"}
         and _is_instagram_host(host)
         and re.search(r"/reels?/[A-Za-z0-9_-]+", parsed.path) is not None
+        and validate_url(url)[0]
     )
 
 

@@ -56,6 +56,14 @@ def test_accepts_instagram_reel_urls(url):
         "https://www.instagram.com/reels/",
         # Malformed URL that urlparse rejects.
         "http://[::1/reel/ABC123/",
+        # Embedded credentials would be sent to Instagram by requests,
+        # and an invalid port fails inside requests with a raw error:
+        # the main app's validate_url rejects both up front, and the
+        # reel check must too (it used to accept all of these).
+        "https://user:secret@instagram.com/reel/ABC123/",
+        "https://instagram.com:99999/reel/ABC123/",
+        "https://instagram.com:abc/reel/ABC123/",
+        "https://instagram.com:0/reel/ABC123/",
     ],
 )
 def test_rejects_non_reel_urls(url):
@@ -142,6 +150,19 @@ class _FakeResponse:
 
 def _no_fetch(*args, **kwargs):
     raise AssertionError("requests.get must not be called")
+
+
+def test_reel_url_with_credentials_is_never_fetched(monkeypatch):
+    # A reel URL carrying a username/password must be refused before
+    # any request goes out, so the credentials are never sent.
+    monkeypatch.setattr(reel.requests, "get", _no_fetch)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel(
+        "https://user:secret@instagram.com/reel/ABC123/", output
+    )
+
+    assert "Enter a public Instagram reel URL" in output.text
 
 
 def test_reel_page_not_fetched_when_host_resolves_private(monkeypatch):
