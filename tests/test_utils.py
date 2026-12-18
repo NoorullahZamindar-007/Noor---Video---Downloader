@@ -81,6 +81,14 @@ def test_format_eta():
     assert format_eta(90) == "1:30"
 
 
+def test_format_helpers_reject_bool_values():
+    # A bool is an int subclass, not a measurement: int(True) fabricated
+    # a "0:01" duration/ETA and float(True) a "1.0 B" size/speed.
+    assert format_duration(True) == "Unknown"
+    assert format_eta(True) == "-"
+    assert format_bytes(True) == "-"
+
+
 def test_get_quality_label():
     assert get_quality_label("Audio only MP3") == "audio-mp3"
     assert get_quality_label("1080p") == "1080p"

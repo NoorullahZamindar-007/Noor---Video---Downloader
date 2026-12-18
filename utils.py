@@ -227,7 +227,11 @@ def now_stamp() -> str:
 def format_duration(seconds: int | float | None) -> str:
     # yt-dlp metadata is not guaranteed clean: a negative, NaN, infinite,
     # or non-numeric duration used to render nonsense ("-2:30") or crash
-    # with ValueError/TypeError instead of showing "Unknown".
+    # with ValueError/TypeError instead of showing "Unknown". A bool is
+    # an int subclass, not a duration: int(True) fabricated "0:01"
+    # (format_eta inherited the same 1-second ETA through this guard).
+    if isinstance(seconds, bool):
+        return "Unknown"
     try:
         total = int(seconds) if seconds is not None else 0
     except (TypeError, ValueError, OverflowError):
@@ -244,7 +248,11 @@ def format_bytes(value: int | float | None) -> str:
     # non-numeric size used to render as "-90.0 B" or "nan B".
     # OverflowError too: float(10**400) raises it, not ValueError, so
     # a huge-int size crashed here even though format_duration (which
-    # already catches it) reported the same value as "Unknown".
+    # already catches it) reported the same value as "Unknown". A bool
+    # is not a size either: float(True) rendered a fabricated "1.0 B"
+    # (and "1.0 B/s" for a bool speed in the progress line).
+    if isinstance(value, bool):
+        return "-"
     try:
         size = float(value) if value is not None else 0.0
     except (TypeError, ValueError, OverflowError):
@@ -327,6 +335,9 @@ if __name__ == "__main__":
     assert format_bytes(2048) == "2.0 KB"
     assert format_eta(-10) == "-"
     assert format_eta(90) == "1:30"
+    assert format_duration(True) == "Unknown"
+    assert format_bytes(True) == "-"
+    assert format_eta(True) == "-"
     assert get_quality_label("Audio only MP3") == "audio-mp3"
     assert coerce_dict({"a": 1}) == {"a": 1}
     assert coerce_dict(["not", "a", "dict"]) == {}
