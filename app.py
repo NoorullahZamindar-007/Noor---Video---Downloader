@@ -438,11 +438,23 @@ class NoorVideoDownloaderApp(ctk.CTk):
         # used to raise here, killing this event (the drain loop logs it,
         # but the bar then freezes at its last value for the rest of the
         # download). Ignore unusable values and keep the other fields.
+        # A bool is not a percent either (float(True) slammed the bar
+        # to full), an infinite percent clamped to full/empty below
+        # instead of being ignored like NaN, and float(10**400) raises
+        # OverflowError, which the except below did not catch.
         try:
-            percent_value = float(percent) if percent is not None else None
-        except (TypeError, ValueError):
+            percent_value = (
+                float(percent)
+                if percent is not None and not isinstance(percent, bool)
+                else None
+            )
+        except (TypeError, ValueError, OverflowError):
             percent_value = None
-        if percent_value is not None and percent_value == percent_value:
+        if (
+            percent_value is not None
+            and percent_value == percent_value
+            and percent_value not in (float("inf"), float("-inf"))
+        ):
             self.progress_var.set(max(0, min(1, percent_value)))
         self.speed_var.set(f"Speed: {format_bytes(data.get('speed'))}/s")
         self.eta_var.set(f"ETA: {format_eta(data.get('eta'))}")

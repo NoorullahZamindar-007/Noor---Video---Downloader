@@ -72,3 +72,36 @@ def test_saved_download_folder_falls_back_for_non_string():
 def test_saved_download_folder_falls_back_when_missing_or_blank():
     assert app._saved_download_folder({}) == str(app.DEFAULT_DOWNLOAD_DIR)
     assert app._saved_download_folder({"download_folder": "   "}) == str(app.DEFAULT_DOWNLOAD_DIR)
+
+
+def test_show_progress_ignores_bool_infinite_and_huge_percent():
+    # Progress payloads come from yt-dlp hooks: a bool percent slammed
+    # the bar to full (float(True) == 1.0), an infinite one clamped to
+    # full/empty instead of being ignored like NaN, and a huge int
+    # raised OverflowError out of float(), killing the progress event.
+    # Drive the method on a bare instance with recording stand-ins for
+    # the Tk variables (no window/display needed).
+    class _Var:
+        def __init__(self):
+            self.value = None
+
+        def set(self, value):
+            self.value = value
+
+    window = object.__new__(app.NoorVideoDownloaderApp)
+    window.progress_var = _Var()
+    window.speed_var = _Var()
+    window.eta_var = _Var()
+    window.status_var = _Var()
+
+    for bad in (True, float("inf"), float("-inf"), 10**400):
+        window.progress_var.value = 0.25
+        window._show_progress({"percent": bad, "speed": 2048, "eta": 90, "text": "Downloading"})
+        assert window.progress_var.value == 0.25
+        # The other fields still update: one bad percent must not
+        # freeze the speed/ETA/status line.
+        assert window.speed_var.value == "Speed: 2.0 KB/s"
+        assert window.status_var.value == "Downloading"
+
+    window._show_progress({"percent": 0.5, "speed": None, "eta": None, "text": ""})
+    assert window.progress_var.value == 0.5
