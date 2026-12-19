@@ -405,14 +405,25 @@ class _FakeYoutubeDLHookNonFinite:
         # A non-numeric downloaded_bytes: the division raises TypeError,
         # which must report no percent instead of crashing the hook.
         {"downloaded_bytes": "not-a-number", "total_bytes": 1000},
+        # A bool is not a byte count: downloaded=True fabricated 1%
+        # and total=True slammed the bar to full.
+        {"downloaded_bytes": True, "total_bytes": 100},
+        {"downloaded_bytes": 1, "total_bytes": True},
+        # Negative counts are not measurements: two negatives divided
+        # into a plausible-looking 50%.
+        {"downloaded_bytes": -50, "total_bytes": -100},
+        {"downloaded_bytes": -50, "total_bytes": 100},
+        # A huge-int count raises OverflowError on division, which
+        # used to escape the hook and fail the whole download.
+        {"downloaded_bytes": 10**400, "total_bytes": 1000},
     ],
 )
-def test_download_progress_percent_is_none_for_non_finite_values(
+def test_download_progress_percent_is_none_for_unusable_values(
     monkeypatch, tmp_path, payload
 ):
-    # A non-finite progress ratio is not a measurement: the hook must
+    # An unusable progress ratio is not a measurement: the hook must
     # report no percent (the UI keeps the last good value) instead of
-    # jumping the bar to 100% mid-download.
+    # jumping the bar to 100% mid-download or crashing the download.
     seen: list[dict] = []
 
     def _fake(options):

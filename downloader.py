@@ -183,10 +183,24 @@ class VideoDownloader:
                 # near the end of a file, so the raw ratio can exceed 1
                 # and the bar (or any other progress consumer) would show
                 # over 100%. Clamp at the source; a non-numeric payload
-                # reports no percent instead of crashing the hook.
+                # reports no percent instead of crashing the hook. A
+                # bool is not a byte count either (downloaded=True
+                # fabricated 1%, total=True slammed the bar to full),
+                # negative counts are not measurements (two negatives
+                # divided into a plausible-looking 50%), and a huge-int
+                # count raises OverflowError on division, which used to
+                # escape the hook and fail the whole download.
                 try:
-                    percent = downloaded / total if total else None
-                except (TypeError, ValueError):
+                    percent = (
+                        downloaded / total
+                        if total
+                        and not isinstance(downloaded, bool)
+                        and not isinstance(total, bool)
+                        and downloaded >= 0
+                        and total > 0
+                        else None
+                    )
+                except (TypeError, ValueError, OverflowError):
                     percent = None
                 if percent is not None and not math.isfinite(percent):
                     # A NaN total (or downloaded) slips past the clamp
