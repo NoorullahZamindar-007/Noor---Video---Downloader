@@ -259,8 +259,16 @@ def format_bytes(value: int | float | None) -> str:
         return "-"
     if size <= 0 or size != size or size == float("inf"):
         return "-"
-    for unit in ("B", "KB", "MB", "GB", "TB", "PB"):
+    units = ("B", "KB", "MB", "GB", "TB", "PB")
+    for index, unit in enumerate(units):
         if size < 1024 or unit == "PB":
+            # A size just under a unit boundary rounds up to it at
+            # one decimal (1023.96 B rendered "1024.0 B" instead of
+            # "1.0 KB"): promote to the next unit when the rounded
+            # value reaches 1024, except at PB where there is no
+            # next unit to promote to.
+            if unit != "PB" and round(size, 1) >= 1024:
+                return f"{size / 1024:.1f} {units[index + 1]}"
             return f"{size:.1f} {unit}"
         size /= 1024
 

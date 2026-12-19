@@ -74,6 +74,12 @@ def test_format_bytes():
     # size crashed here even though format_duration reports the same
     # value as "Unknown".
     assert format_bytes(10**400) == "-"
+    # A size just under a unit boundary rounds up to it at one
+    # decimal: 1023.96 B used to render "1024.0 B" (and 1048575
+    # "1024.0 KB") instead of promoting to the next unit.
+    assert format_bytes(1023.96) == "1.0 KB"
+    assert format_bytes(1024 * 1024 - 1) == "1.0 MB"
+    assert format_bytes(1023.94) == "1023.9 B"
 
 
 def test_format_eta():
