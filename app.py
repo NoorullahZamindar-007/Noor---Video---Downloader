@@ -171,7 +171,7 @@ class NoorVideoDownloaderApp(ctk.CTk):
 
         self.log = ctk.CTkTextbox(tabs.tab("Status Log"), wrap="word")
         self.log.grid(row=0, column=0, columnspan=3, padx=8, pady=8, sticky="nsew")
-        ctk.CTkButton(tabs.tab("Status Log"), text="Open Downloads Folder", command=lambda: open_folder(self.folder_var.get())).grid(row=1, column=0, padx=8, pady=(0, 8), sticky="w")
+        ctk.CTkButton(tabs.tab("Status Log"), text="Open Downloads Folder", command=self._open_downloads_folder).grid(row=1, column=0, padx=8, pady=(0, 8), sticky="w")
         self.copy_error_button = ctk.CTkButton(tabs.tab("Status Log"), text="Copy Error Details", state="disabled", command=self._copy_error_details)
         self.copy_error_button.grid(row=1, column=1, padx=8, pady=(0, 8), sticky="w")
 
@@ -217,6 +217,20 @@ class NoorVideoDownloaderApp(ctk.CTk):
         if folder:
             self.folder_var.set(folder)
             self._save_settings()
+
+    def _open_downloads_folder(self) -> None:
+        # The folder entry is free text: cleared, it made open_folder
+        # raise ValueError (blank path), and pointing at a file it
+        # raised OSError -- both escaped the button callback as a
+        # traceback and nothing visibly happened. Mirror _download's
+        # blank-folder fallback to the default, and report a folder
+        # that cannot be opened in the log instead of crashing.
+        folder = self.folder_var.get().strip() or str(DEFAULT_DOWNLOAD_DIR)
+        self.folder_var.set(folder)
+        try:
+            open_folder(folder)
+        except (OSError, ValueError) as exc:
+            self._log(f"Could not open downloads folder: {exc}")
 
     def _update_platform(self) -> None:
         url = self.url_var.get().strip()

@@ -105,3 +105,57 @@ def test_show_progress_ignores_bool_infinite_and_huge_percent():
 
     window._show_progress({"percent": 0.5, "speed": None, "eta": None, "text": ""})
     assert window.progress_var.value == 0.5
+
+
+def _bare_window(folder):
+    class _Var:
+        def __init__(self, value):
+            self.value = value
+
+        def get(self):
+            return self.value
+
+        def set(self, value):
+            self.value = value
+
+    window = object.__new__(app.NoorVideoDownloaderApp)
+    window.folder_var = _Var(folder)
+    window.logged = []
+    window._log = window.logged.append
+    return window
+
+
+def test_open_downloads_folder_falls_back_to_default_when_blank(monkeypatch):
+    # The folder entry is free text: cleared, open_folder raised
+    # ValueError out of the button callback and nothing visibly
+    # happened. Like _download, a blank entry means the default.
+    opened = []
+    monkeypatch.setattr(app, "open_folder", opened.append)
+    window = _bare_window("   ")
+    window._open_downloads_folder()
+    assert opened == [str(app.DEFAULT_DOWNLOAD_DIR)]
+    assert window.folder_var.value == str(app.DEFAULT_DOWNLOAD_DIR)
+    assert window.logged == []
+
+
+def test_open_downloads_folder_reports_unopenable_folder(monkeypatch):
+    # A folder entry pointing at a file makes open_folder raise
+    # OSError; that used to escape the button callback as a
+    # traceback instead of a log line the user can act on.
+    def _boom(folder):
+        raise OSError(f"Could not create folder {folder}: File exists")
+
+    monkeypatch.setattr(app, "open_folder", _boom)
+    window = _bare_window("D:/Videos/clip.mp4")
+    window._open_downloads_folder()  # must not raise
+    assert len(window.logged) == 1
+    assert "Could not open downloads folder" in window.logged[0]
+
+
+def test_open_downloads_folder_opens_the_entered_folder(monkeypatch):
+    opened = []
+    monkeypatch.setattr(app, "open_folder", opened.append)
+    window = _bare_window("  D:/Videos  ")
+    window._open_downloads_folder()
+    assert opened == ["D:/Videos"]
+    assert window.logged == []
