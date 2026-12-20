@@ -30,11 +30,18 @@ def sanitize_filename(title: str, fallback: str = "download") -> str:
     # crashed re.sub with TypeError. Coerce it instead; None has no
     # text at all, so it falls back.
     if title is None:
-        return fallback
-    if not isinstance(title, str):
+        title = ""
+    elif not isinstance(title, str):
         title = str(title)
     cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", title).strip(" ._")
     name = (cleaned or fallback)[:160]
+    # A title decoded from JSON can carry a lone surrogate (e.g.
+    # "\ud800" with no matching low half): it is not encodable as
+    # UTF-8, so the byte cap below crashed with UnicodeEncodeError,
+    # and no filesystem could store the name anyway. Replace lone
+    # surrogates like the other illegal filename characters above;
+    # this also covers a fallback that contains one.
+    name = re.sub(r"[\ud800-\udfff]", "_", name)
     # The 160 cap counts characters, not bytes: 160 Pashto/Arabic
     # characters are 320 UTF-8 bytes and 160 emoji 640, past the
     # 255-byte filename limit once the quality label, counter,
@@ -333,6 +340,7 @@ if __name__ == "__main__":
     assert sanitize_filename('bad<>:"/\\|?*name') == "bad_name"
     assert sanitize_filename(None) == "download"
     assert sanitize_filename(12345) == "12345"
+    assert sanitize_filename("bad\ud800title") == "bad_title"
     assert format_duration(-90) == "Unknown"
     assert format_duration(float("nan")) == "Unknown"
     assert format_duration(float("inf")) == "Unknown"

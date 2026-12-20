@@ -42,6 +42,14 @@ def test_sanitize_filename():
     # emoji = 640) once label/extension/partial suffixes were added.
     assert len(sanitize_filename("پ" * 200).encode("utf-8")) <= 180
     assert len(sanitize_filename("🎬" * 200).encode("utf-8")) <= 180
+    # A title decoded from JSON can carry a lone surrogate ("\ud800"
+    # with no matching low half): it cannot be encoded as UTF-8, so
+    # the byte cap used to crash with UnicodeEncodeError and no
+    # filesystem could store the name anyway. It is replaced like
+    # the other illegal filename characters, in the fallback too.
+    assert sanitize_filename("bad\ud800title") == "bad_title"
+    assert sanitize_filename(None, fallback="fall\udfffback") == "fall_back"
+    assert sanitize_filename("\ud800" * 200).encode("utf-8")
 
 
 def test_format_duration():
