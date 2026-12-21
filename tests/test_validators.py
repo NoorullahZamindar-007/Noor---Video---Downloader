@@ -33,6 +33,9 @@ from validators import (
         "http://[::ffff:8.8.8.8]/video",
         # A normal explicit port is fine; only invalid ones are rejected.
         "https://youtube.com:443/watch?v=abc",
+        # Percent-encoded whitespace is a valid URL and must pass;
+        # only the literal character is rejected below.
+        "https://youtube.com/watch?v=a%20b",
     ],
 )
 def test_validate_url_accepts_public_media_urls(url):
@@ -80,6 +83,13 @@ def test_validate_url_accepts_public_media_urls(url):
         "https://youtube.com:abc/watch?v=abc",
         "https://youtube.com:0/watch?v=abc",
         "ftp://youtube.com/watch?v=abc",
+        # A literal space/control character inside the URL is not a
+        # valid URL, but urlparse accepts it: it used to validate
+        # here and then fail inside yt-dlp/requests with a raw error.
+        "https://youtube.com/watch?v=a b",
+        "https://you tube.com/watch?v=abc",
+        "https://youtube.com/watch?v=a\tb",
+        "https://youtube.com/\nwatch?v=abc",
     ],
 )
 def test_validate_url_rejects_bad_or_private_urls(url):

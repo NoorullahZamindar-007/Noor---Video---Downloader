@@ -125,6 +125,14 @@ def validate_url(url: str) -> tuple[bool, str]:
     # crash here with AttributeError instead of a clean validation error.
     if not isinstance(url, str) or not url.strip():
         return False, "Enter a valid public http(s) media URL."
+    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in url.strip()):
+        # A literal space/control character inside the URL (a link
+        # pasted from wrapped text, a tab or newline smuggled into
+        # the host or query) is not a valid URL, but urlparse accepts
+        # it, so it used to validate here and then fail inside
+        # yt-dlp/requests with a raw error. Percent-encoded forms
+        # (%20) are unaffected.
+        return False, "Enter a valid public http(s) media URL."
     # urlparse raises ValueError on malformed bracketed hosts
     # (e.g. "http://[::1/video"); without this a half-typed URL
     # crashes the per-keystroke platform check and the Fetch/Download
