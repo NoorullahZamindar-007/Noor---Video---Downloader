@@ -85,6 +85,12 @@ def cleanup_partial_files(download_folder: str | Path, base_filename: str) -> No
     if not folder.exists():
         return
     safe_base = Path(base_filename).name
+    if safe_base in {"", ".", ".."}:
+        # No real base name: the dot-boundary match below degenerates
+        # to startswith("."), which deleted every dotfile partial in
+        # the folder (".hidden.mp4.part") even though none of them
+        # belonged to this download. Nothing to clean up.
+        return
     # Cleanup runs inside download error handlers: if the folder was
     # deleted, replaced by a file, or lost permissions mid-download,
     # iterdir() raises OSError and would mask the real download error.

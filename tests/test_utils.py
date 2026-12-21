@@ -225,6 +225,20 @@ def test_cleanup_partial_files_removes_partials_only(tmp_path):
     assert (tmp_path / f"{base} (1).mp4.part").exists()
 
 
+def test_cleanup_partial_files_with_empty_base_deletes_nothing(tmp_path):
+    # An empty (or dot-only) base name degenerates the dot-boundary
+    # match to startswith("."), which deleted every dotfile partial
+    # in the folder even though none belonged to this download.
+    (tmp_path / ".hidden.mp4.part").write_text("unrelated partial")
+    (tmp_path / "...mp4.part").write_text("unrelated partial")
+
+    for base in ("", "/", ".", ".."):
+        cleanup_partial_files(tmp_path, base)
+
+    assert (tmp_path / ".hidden.mp4.part").exists()
+    assert (tmp_path / "...mp4.part").exists()
+
+
 def test_cleanup_partial_files_tolerates_missing_folder(tmp_path):
     # Cleanup runs inside error handlers: it must never raise.
     cleanup_partial_files(tmp_path / "no-such-folder", "Video [best]")
