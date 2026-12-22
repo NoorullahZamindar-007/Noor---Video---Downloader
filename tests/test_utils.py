@@ -146,6 +146,16 @@ def test_read_json_falls_back_on_non_utf8_bytes(tmp_path):
     assert read_json(target, {"fallback": True}) == {"fallback": True}
 
 
+def test_read_json_falls_back_on_deeply_nested_json(tmp_path):
+    # "[[[[...]]]]" is syntactically valid JSON, but json.loads
+    # recurses per nesting level, so a deeply nested settings/history
+    # file raised RecursionError at startup instead of falling back
+    # to defaults like other corrupt content does.
+    target = tmp_path / "settings.json"
+    target.write_text("[" * 10000 + "]" * 10000, encoding="utf-8")
+    assert read_json(target, {"fallback": True}) == {"fallback": True}
+
+
 def test_write_json_tolerates_unwritable_location(tmp_path):
     # When the settings/history folder cannot be created (here its
     # parent path is a file), write_json used to raise out of the UI
@@ -172,6 +182,16 @@ def test_write_json_tolerates_unserializable_data(tmp_path):
     circular: dict = {}
     circular["self"] = circular
     write_json(target, circular)
+    # A deeply nested structure is serializable in principle, but
+    # json.dumps recurses per level and raises RecursionError; that
+    # escaped the best-effort write the same way.
+    deep: list = []
+    current = deep
+    for _ in range(10000):
+        nested: list = []
+        current.append(nested)
+        current = nested
+    write_json(target, deep)
     assert read_json(target, {}) == {"a": 1}
     leftovers = [
         f.name for f in tmp_path.iterdir() if f.name.startswith(".settings.json.")

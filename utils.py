@@ -169,12 +169,15 @@ def ensure_folder(path: str | Path) -> Path:
 def read_json(path: Path, fallback: Any) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         # ValueError covers both malformed JSON (JSONDecodeError) and a
         # file that is not valid UTF-8 at all (UnicodeDecodeError, raised
         # by read_text before json.loads runs): either used to escape
         # here, so a settings/history file with garbage bytes crashed
         # the app at startup instead of falling back to defaults.
+        # RecursionError is the deeply-nested case ("[[[[...]]]]"):
+        # syntactically valid JSON, but json.loads recurses per level
+        # and blows the stack instead of returning a value.
         return fallback
 
 def coerce_dict(value: Any) -> dict:
@@ -221,15 +224,15 @@ def write_json(path: Path, data: Any) -> None:
                 tmp.unlink(missing_ok=True)
             except OSError:
                 pass
-    except (OSError, TypeError, ValueError):
+    except (OSError, TypeError, ValueError, RecursionError):
         # json.dumps is inside this try on purpose: a value that is not
-        # JSON-serializable (a set, a Path) raises TypeError, and a
-        # circular structure raises ValueError — both used to escape
-        # this "best-effort" write and crash the UI action that
-        # triggered the save, exactly like the unwritable-location
-        # case above. A failed save just means the data does not
-        # persist; the old file is untouched because the temp file
-        # was never swapped in.
+        # JSON-serializable (a set, a Path) raises TypeError, a
+        # circular structure raises ValueError, and a deeply nested
+        # one raises RecursionError — all used to escape this
+        # "best-effort" write and crash the UI action that triggered
+        # the save, exactly like the unwritable-location case above.
+        # A failed save just means the data does not persist; the old
+        # file is untouched because the temp file was never swapped in.
         pass
 
 
