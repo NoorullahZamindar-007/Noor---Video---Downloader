@@ -241,6 +241,23 @@ def test_final_path_ignores_malformed_requested_downloads(tmp_path):
     ) == finished
 
 
+@pytest.mark.parametrize("requested", [123, True, {"filepath": "junk"}])
+def test_final_path_ignores_non_list_requested_downloads(tmp_path, requested):
+    # The container itself can be malformed, not just its entries: a
+    # non-list requested_downloads (a number, a bool) is not iterable,
+    # so _final_path crashed with TypeError after a successful
+    # download instead of falling through to the folder scan.
+    finished = tmp_path / "Test Video [best].mp4"
+    finished.write_text("finished")
+
+    assert VideoDownloader._final_path(
+        {"requested_downloads": requested},
+        tmp_path,
+        "Test Video [best]",
+        "best",
+    ) == finished
+
+
 def test_simple_formats_ignores_malformed_format_entries():
     # yt-dlp metadata is not guaranteed clean: a non-dict entry in the
     # formats list used to crash _simple_formats on .get, so the whole

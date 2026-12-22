@@ -346,7 +346,13 @@ class VideoDownloader:
     def _final_path(info: dict, output_dir: Path, base_filename: str, quality_label: str) -> Path:
         # is_file(), not exists(): a directory carrying the output
         # name was returned as the downloaded file ("Saved: <dir>").
-        for item in info.get("requested_downloads") or []:
+        requested = info.get("requested_downloads")
+        # The container itself can be malformed too, not just its
+        # entries: a non-list value (a number, a bool) is not iterable,
+        # so iterating it crashed this lookup with TypeError after a
+        # successful download instead of falling through to the
+        # filepath/folder checks below.
+        for item in requested if isinstance(requested, list) else []:
             # yt-dlp's info dict is untrusted input here: a malformed
             # entry (a string instead of a dict, a non-string filepath)
             # used to crash this lookup with AttributeError/TypeError
