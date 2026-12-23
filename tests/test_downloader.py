@@ -874,6 +874,57 @@ def test_get_info_returns_cleaned_metadata(monkeypatch):
     }
 
 
+def test_get_info_blank_or_padded_metadata_text_falls_back(monkeypatch):
+    # A blank title/uploader ("   ") is truthy, so the old
+    # `or "Untitled"` / `or "Unknown"` fallbacks never fired: the
+    # preview and the history entry recorded from it showed blank
+    # text. Padded values are trimmed, a blank thumbnail means no
+    # thumbnail, and a blank webpage_url means the user's URL.
+    payloads = iter(
+        [
+            {
+                "title": "   ",
+                "uploader": "  ",
+                "channel": "  Test Channel  ",
+                "thumbnail": "   ",
+                "webpage_url": " ",
+                "formats": [],
+            },
+            {
+                "title": "  Test Video  ",
+                "uploader": True,
+                "channel": None,
+                "thumbnail": "  https://example.com/thumb.jpg  ",
+                "webpage_url": "  https://www.youtube.com/watch?v=abc  ",
+                "formats": [],
+            },
+        ]
+    )
+    monkeypatch.setattr(
+        VideoDownloader, "_yt_dlp", staticmethod(lambda: object())
+    )
+    monkeypatch.setattr(
+        VideoDownloader,
+        "_fetch_metadata",
+        lambda self, ytdlp, url: next(payloads),
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    info = VideoDownloader().get_info("https://www.youtube.com/watch?v=abc")
+    assert info["title"] == "Untitled"
+    assert info["uploader"] == "Test Channel"
+    assert info["thumbnail"] is None
+    assert info["webpage_url"] == "https://www.youtube.com/watch?v=abc"
+
+    info = VideoDownloader().get_info("https://www.youtube.com/watch?v=abc")
+    assert info["title"] == "Test Video"
+    assert info["uploader"] == "Unknown"
+    assert info["thumbnail"] == "https://example.com/thumb.jpg"
+    assert info["webpage_url"] == "https://www.youtube.com/watch?v=abc"
+
+
 class _FakeYoutubeDLMetadata:
     """yt-dlp stand-in returning a full, well-formed metadata dict."""
 

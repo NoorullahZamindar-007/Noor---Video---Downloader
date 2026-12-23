@@ -62,6 +62,27 @@ def _check_public_host(url: str) -> None:
         raise ValueError("Local or private URLs are not supported.")
 
 
+def _metadata_text(value) -> str:
+    """One metadata text field, trimmed, or "" when it carries no text.
+
+    yt-dlp metadata is not guaranteed clean: a blank title/uploader
+    ("   ") is truthy, so the old `or "Untitled"` / `or "Unknown"`
+    fallbacks in get_info() never fired and the preview (and the
+    history entry recorded from it) showed blank text. A padded
+    value is trimmed for the same reason. A numeric value still
+    counts as text (str() it, like a numeric server name elsewhere);
+    a bool does not -- str(True) would display a title literally
+    called "True". Containers and other types carry no text here.
+    """
+    if isinstance(value, bool) or value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, int) or (isinstance(value, float) and math.isfinite(value)):
+        return str(value)
+    return ""
+
+
 class VideoDownloader:
     def __init__(self) -> None:
         self._cancel = threading.Event()
@@ -126,14 +147,26 @@ class VideoDownloader:
         ytdlp = self._yt_dlp()
         info = self._fetch_metadata(ytdlp, url)
 
+        # Blank/padded text fields fall back like missing ones (see
+        # _metadata_text): a blank thumbnail likewise means no
+        # thumbnail (not a fetch that fails validation), and a blank
+        # webpage_url means the URL the user actually gave.
+        thumbnail = info.get("thumbnail")
+        webpage_url = info.get("webpage_url")
         return {
-            "title": info.get("title") or "Untitled",
+            "title": _metadata_text(info.get("title")) or "Untitled",
             "duration": info.get("duration"),
-            "uploader": info.get("uploader") or info.get("channel") or "Unknown", 
-            "thumbnail": info.get("thumbnail"),
+            "uploader": _metadata_text(info.get("uploader"))
+            or _metadata_text(info.get("channel"))
+            or "Unknown",
+            "thumbnail": thumbnail.strip()
+            if isinstance(thumbnail, str) and thumbnail.strip()
+            else None,
             "platform": detect_platform(url),
             "formats": self._simple_formats(info),
-            "webpage_url": info.get("webpage_url") or url,
+            "webpage_url": webpage_url.strip()
+            if isinstance(webpage_url, str) and webpage_url.strip()
+            else url,
         }
 
     def download(self, url: str, folder: str | Path, quality: str, progress: ProgressCallback) -> Path:
