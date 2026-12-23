@@ -522,19 +522,43 @@ class NoorVideoDownloaderApp(ctk.CTk):
 
     def _render_history(self) -> None:
         self.history_box.delete("1.0", "end")
-        if not self.history:
+        # Same corrupt-file class as the coerce above: a hand-edited
+        # history entry that is not an object must not crash the
+        # render on .get; skip it instead. When every entry is
+        # skipped there is nothing to show, so say so like an empty
+        # history instead of leaving a blank box.
+        entries = [item for item in self.history if isinstance(item, dict)]
+        if not entries:
             self.history_box.insert("end", "No downloads yet.\n")
             return
-        for item in self.history:
-            # Same corrupt-file class as the coerce above: a hand-edited
-            # history entry that is not an object must not crash the
-            # render on .get; skip it instead.
-            if not isinstance(item, dict):
-                continue
+
+        def text(value) -> str:
+            # A missing/blank/non-text field rendered as the literal
+            # "None" (or "['...']" for a list) in the history box;
+            # show a placeholder like the other labels do. A numeric
+            # value is still text worth showing; a bool is not.
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+            if (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and value == value
+                and abs(value) != float("inf")
+            ):
+                return str(value)
+            return "-"
+
+        for item in entries:
+            # Older/hand-edited entries may carry only final_file
+            # (the key _add_history also writes); fall back to it
+            # instead of showing "-" for a file that is recorded.
+            file_text = text(item.get("file"))
+            if file_text == "-":
+                file_text = text(item.get("final_file"))
             self.history_box.insert(
                 "end",
-                f"{item.get('time')} | {item.get('platform')} | {item.get('quality')}\n"
-                f"{item.get('title')}\n{item.get('file')}\n{item.get('url')}\n\n",
+                f"{text(item.get('time'))} | {text(item.get('platform'))} | {text(item.get('quality'))}\n"
+                f"{text(item.get('title'))}\n{file_text}\n{text(item.get('url'))}\n\n",
             )
 
     def _save_settings(self) -> None:

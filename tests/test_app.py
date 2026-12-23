@@ -159,3 +159,51 @@ def test_open_downloads_folder_opens_the_entered_folder(monkeypatch):
     window._open_downloads_folder()
     assert opened == ["D:/Videos"]
     assert window.logged == []
+
+
+def test_render_history_handles_corrupt_entries():
+    # history.json is hand-editable: entries that are not objects
+    # were skipped, but a history of only such entries left a blank
+    # box (not "No downloads yet."), and an object with missing or
+    # blank fields rendered the literal "None" for each one.
+    class _Box:
+        def __init__(self):
+            self.parts = []
+
+        def delete(self, *_args):
+            self.parts = []
+
+        def insert(self, _where, text):
+            self.parts.append(text)
+
+    window = object.__new__(app.NoorVideoDownloaderApp)
+    window.history_box = _Box()
+
+    window.history = ["junk", 123]
+    window._render_history()
+    assert "".join(window.history_box.parts) == "No downloads yet.\n"
+
+    window.history = [{}]
+    window._render_history()
+    rendered = "".join(window.history_box.parts)
+    assert rendered == "- | - | -\n-\n-\n-\n\n"
+    assert "None" not in rendered
+
+    # A real entry still renders as before, with final_file as the
+    # fallback when the older file key is absent.
+    window.history = [
+        {
+            "time": "2026-12-23 07:00:00",
+            "platform": "YouTube",
+            "quality": "720p",
+            "title": "Test Video",
+            "final_file": "D:/Videos/clip.mp4",
+            "url": "https://www.youtube.com/watch?v=abc",
+        }
+    ]
+    window._render_history()
+    assert "".join(window.history_box.parts) == (
+        "2026-12-23 07:00:00 | YouTube | 720p\n"
+        "Test Video\nD:/Videos/clip.mp4\n"
+        "https://www.youtube.com/watch?v=abc\n\n"
+    )
