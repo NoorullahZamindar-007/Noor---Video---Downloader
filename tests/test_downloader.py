@@ -1260,3 +1260,59 @@ def test_final_path_never_returns_a_directory(tmp_path):
         "Test Video [best]",
         "best",
     ) == finished
+
+
+
+class _FakeYoutubeDLNonTextTitle:
+    """yt-dlp stand-in whose metadata title is not text, and whose
+    download writes the file its output template names."""
+
+    def __init__(self, options, title):
+        self.options = options
+        self.title = title
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def extract_info(self, url, download=False):
+        if not download:
+            return {"title": self.title}
+        from pathlib import Path
+
+        output = Path(self.options["outtmpl"].replace("%(ext)s", "mp4"))
+        output.write_text("video")
+        return {}
+
+
+@pytest.mark.parametrize("title", [True, ["Test Video"], {"title": "x"}, float("nan")])
+def test_download_non_text_title_uses_fallback_filename(monkeypatch, tmp_path, title):
+    # get_info() already treats a non-text title as no title, but
+    # download() used `info.get("title") or "download"` directly: a
+    # bool/list/dict/NaN title is truthy, so the fallback never
+    # fired and the file was saved as "True [best].mp4" or
+    # "['Test Video'] [best].mp4" instead of "download [best].mp4".
+    monkeypatch.setattr(
+        VideoDownloader,
+        "_yt_dlp",
+        staticmethod(
+            lambda: SimpleNamespace(
+                YoutubeDL=lambda options: _FakeYoutubeDLNonTextTitle(options, title),
+                utils=SimpleNamespace(DownloadError=_FakeDownloadError),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        downloader_module, "resolve_host_status", lambda host: "public"
+    )
+
+    saved = VideoDownloader().download(
+        "https://www.youtube.com/watch?v=abc",
+        tmp_path,
+        "Best video",
+        progress=lambda status: None,
+    )
+
+    assert saved == tmp_path / "download [best].mp4"
