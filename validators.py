@@ -145,6 +145,23 @@ def validate_url(url: str) -> tuple[bool, str]:
         # A hostname is required, not just a netloc: "http://:8080/x"
         # has a non-empty netloc (":8080") but no host at all.
         return False, "Enter a valid public http(s) media URL."
+    host = parsed.hostname or ""
+    # An empty DNS label (".youtube.com", "youtube..com", or a
+    # double trailing dot in "youtube.com..") is not a hostname:
+    # IDNA encoding rejects it ("label empty or too long"), but
+    # urlparse accepts it, so it used to validate here -- even
+    # showing as YouTube in the platform label -- and then fail
+    # inside yt-dlp/requests with a raw resolution error. One
+    # trailing dot is the same name in DNS and stays valid. A
+    # bracketed host with no colon is not an IPv6 literal either
+    # (an IPvFuture like "[v1.fe80]"): nothing here can fetch it.
+    hostport = parsed.netloc.rpartition("@")[2]
+    if hostport.startswith("[") and ":" not in host:
+        return False, "Enter a valid public http(s) media URL."
+    if ":" not in host and any(
+        not label for label in host.removesuffix(".").split(".")
+    ):
+        return False, "Enter a valid public http(s) media URL."
     if parsed.username or parsed.password:
         # Never hand embedded credentials to yt-dlp; they would be sent to
         # the media host (and possibly logged) as part of the request.

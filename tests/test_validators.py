@@ -36,6 +36,9 @@ from validators import (
         # Percent-encoded whitespace is a valid URL and must pass;
         # only the literal character is rejected below.
         "https://youtube.com/watch?v=a%20b",
+        # One trailing dot is the same DNS name and stays valid;
+        # only empty labels (below) are rejected.
+        "https://www.youtube.com./watch?v=abc",
     ],
 )
 def test_validate_url_accepts_public_media_urls(url):
@@ -90,6 +93,17 @@ def test_validate_url_accepts_public_media_urls(url):
         "https://you tube.com/watch?v=abc",
         "https://youtube.com/watch?v=a\tb",
         "https://youtube.com/\nwatch?v=abc",
+        # An empty DNS label is not a hostname (IDNA rejects it with
+        # "label empty or too long"), but urlparse accepts it: these
+        # used to validate -- ".youtube.com" even showed as YouTube
+        # in the platform label -- and then fail inside
+        # yt-dlp/requests with a raw resolution error. A bracketed
+        # IPvFuture host ("[v1.fe80]") is not an IPv6 literal and
+        # cannot be fetched either.
+        "https://.youtube.com/watch?v=abc",
+        "https://youtube..com/watch?v=abc",
+        "https://youtube.com../watch?v=abc",
+        "https://[v1.fe80]/video",
     ],
 )
 def test_validate_url_rejects_bad_or_private_urls(url):
