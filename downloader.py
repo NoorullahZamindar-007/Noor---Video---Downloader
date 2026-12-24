@@ -200,7 +200,12 @@ class VideoDownloader:
         info = self._fetch_metadata(ytdlp, url)
 
         quality_label = get_quality_label(quality)
-        output_template, base_filename = get_unique_output_template(output_dir, info.get("title") or "download", quality_label)
+        # Same metadata-text rule as get_info(): a non-text title
+        # (True, a list/dict, NaN) is truthy, so `or "download"`
+        # never fired and sanitize_filename stringified it into a
+        # file literally named "True [best].mp4" / "['Test'] [best].mp4"
+        # instead of the fallback. A numeric title still counts.
+        output_template, base_filename = get_unique_output_template(output_dir, _metadata_text(info.get("title")) or "download", quality_label)
         # Do NOT clean up partials here: get_unique_output_template only
         # avoids finished files, so a .part left by a crashed run reuses
         # this base name, and deleting it would defeat continuedl resume.
