@@ -27,7 +27,17 @@ def _is_instagram_host(host: str) -> bool:
 
 def _is_instagram_media_host(host: str) -> bool:
     """True for the CDNs Instagram serves reel media from."""
-    return host.endswith(INSTAGRAM_MEDIA_HOSTS)
+    # DNS treats one trailing dot as the same name, and validate_url()
+    # accepts it, but the endswith check below missed it: a playable_url
+    # on "scontent.cdninstagram.com." was refused as "not a valid
+    # Instagram media URL" even though it is the same host. The bare
+    # CDN apex is the same case _is_instagram_host already accepts for
+    # instagram.com itself. A lookalike ("evilcdninstagram.com",
+    # "cdninstagram.com.evil.example") still fails both checks.
+    host = host.lower().removesuffix(".")
+    return host in {"cdninstagram.com", "fbcdn.net"} or host.endswith(
+        INSTAGRAM_MEDIA_HOSTS
+    )
 
 
 def _is_instagram_reel_url(url: str) -> bool:

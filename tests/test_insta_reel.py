@@ -70,6 +70,40 @@ def test_rejects_non_reel_urls(url):
     assert _is_instagram_reel_url(url) is False
 
 
+@pytest.mark.parametrize(
+    "host",
+    [
+        "scontent.cdninstagram.com",
+        "video.fbcdn.net",
+        # One trailing dot is the same DNS name (validate_url accepts
+        # it), but the endswith check used to miss it, so a
+        # playable_url on this host was refused as not Instagram media.
+        "scontent.cdninstagram.com.",
+        "video.fbcdn.net.",
+        # The bare CDN apex, like the bare instagram.com host above.
+        "cdninstagram.com",
+        "fbcdn.net",
+    ],
+)
+def test_accepts_instagram_media_hosts(host):
+    assert reel._is_instagram_media_host(host) is True
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        # Lookalikes must stay refused.
+        "evilcdninstagram.com",
+        "cdninstagram.com.evil.example",
+        "notfbcdn.net",
+        "fbcdn.net.evil.example",
+        "example.com",
+    ],
+)
+def test_rejects_non_instagram_media_hosts(host):
+    assert reel._is_instagram_media_host(host) is False
+
+
 def test_extract_playable_url_decodes_escapes():
     # Instagram's page JSON escapes forward slashes and & as \/ and
     # \u0026; both must come back as plain characters in the media URL.
