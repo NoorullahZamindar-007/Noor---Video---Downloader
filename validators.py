@@ -162,6 +162,22 @@ def validate_url(url: str) -> tuple[bool, str]:
         not label for label in host.removesuffix(".").split(".")
     ):
         return False, "Enter a valid public http(s) media URL."
+    if ":" not in host:
+        # The other half of that IDNA error: a label over 63 bytes once
+        # punycode-encoded (or a host over 253 bytes in total) can never
+        # resolve either, but urlparse accepts it, so it used to
+        # validate here and then fail in the DNS check as
+        # "unresolvable" -- telling the user to check their internet
+        # connection for a host that cannot exist. Encode the way the
+        # resolver does and measure the encoded form, so a short-looking
+        # unicode label whose punycode overflows is caught too. IP
+        # literals (":" in host) skip this; they are judged below.
+        try:
+            encoded_host = host.encode("idna")
+        except UnicodeError:
+            return False, "Enter a valid public http(s) media URL."
+        if len(encoded_host.removesuffix(b".")) > 253:
+            return False, "Enter a valid public http(s) media URL."
     if parsed.username or parsed.password:
         # Never hand embedded credentials to yt-dlp; they would be sent to
         # the media host (and possibly logged) as part of the request.

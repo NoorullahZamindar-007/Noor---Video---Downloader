@@ -39,6 +39,11 @@ from validators import (
         # One trailing dot is the same DNS name and stays valid;
         # only empty labels (below) are rejected.
         "https://www.youtube.com./watch?v=abc",
+        # Boundary of the label-length check below: a 63-byte label is
+        # the longest DNS allows and must still pass, as must a normal
+        # unicode (IDN) host whose punycode fits.
+        "https://" + "a" * 63 + ".com/video",
+        "https://münchen.de/video",
     ],
 )
 def test_validate_url_accepts_public_media_urls(url):
@@ -104,6 +109,14 @@ def test_validate_url_accepts_public_media_urls(url):
         "https://youtube..com/watch?v=abc",
         "https://youtube.com../watch?v=abc",
         "https://[v1.fe80]/video",
+        # The other half of the same IDNA error: a label over 63 bytes
+        # (or a host over 253 bytes total) can never resolve, but used
+        # to validate here and then fail the DNS check as
+        # "unresolvable", blaming the user's connection. The unicode
+        # label is only 60 characters; its punycode form overflows.
+        "https://" + "a" * 64 + ".com/video",
+        "https://" + ".".join(["a" * 63] * 4) + "/video",
+        "https://" + "ü" * 60 + ".de/video",
     ],
 )
 def test_validate_url_rejects_bad_or_private_urls(url):
