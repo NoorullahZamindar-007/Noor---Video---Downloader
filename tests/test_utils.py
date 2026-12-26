@@ -50,6 +50,16 @@ def test_sanitize_filename():
     assert sanitize_filename("bad\ud800title") == "bad_title"
     assert sanitize_filename(None, fallback="fall\udfffback") == "fall_back"
     assert sanitize_filename("\ud800" * 200).encode("utf-8")
+    # The fallback is cleaned like the title, not returned verbatim:
+    # a path-like fallback used to come back as "../../evil" / "///"
+    # when the title cleaned to nothing, an empty fallback came back
+    # empty, and a None/non-string fallback crashed on the slice.
+    assert sanitize_filename("", fallback="../../evil") == "evil"
+    assert sanitize_filename("...", fallback="///") == "download"
+    assert sanitize_filename("", fallback="") == "download"
+    assert sanitize_filename("", fallback=None) == "download"
+    assert sanitize_filename("", fallback=12345) == "12345"
+    assert sanitize_filename("", fallback="My File") == "My File"
 
 
 def test_format_duration():

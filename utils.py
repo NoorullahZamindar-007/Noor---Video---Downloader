@@ -29,12 +29,21 @@ def sanitize_filename(title: str, fallback: str = "download") -> str:
     # (a number, for example) is truthy, so it slipped through and
     # crashed re.sub with TypeError. Coerce it instead; None has no
     # text at all, so it falls back.
-    if title is None:
-        title = ""
-    elif not isinstance(title, str):
-        title = str(title)
-    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", title).strip(" ._")
-    name = (cleaned or fallback)[:160]
+    def clean(value) -> str:
+        if value is None:
+            value = ""
+        elif not isinstance(value, str):
+            value = str(value)
+        return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", value).strip(" ._")
+
+    # The fallback must go through the same cleaning as the title: it
+    # used to be returned verbatim when the title cleaned to nothing,
+    # so a fallback of "../../evil" or "///" came back as a path
+    # instead of a filename, an empty fallback came back empty, and a
+    # None/non-string fallback crashed on the slice below. A fallback
+    # that itself cleans to nothing gets the default name.
+    cleaned = clean(title) or clean(fallback) or "download"
+    name = cleaned[:160]
     # A title decoded from JSON can carry a lone surrogate (e.g.
     # "\ud800" with no matching low half): it is not encodable as
     # UTF-8, so the byte cap below crashed with UnicodeEncodeError,
@@ -52,7 +61,7 @@ def sanitize_filename(title: str, fallback: str = "download") -> str:
     encoded = name.encode("utf-8")
     if len(encoded) > 180:
         name = encoded[:180].decode("utf-8", errors="ignore").strip(" ._")
-    return name or fallback
+    return name or "download"
 
 
 safe_filename = sanitize_filename
@@ -350,6 +359,8 @@ if __name__ == "__main__":
     assert sanitize_filename(None) == "download"
     assert sanitize_filename(12345) == "12345"
     assert sanitize_filename("bad\ud800title") == "bad_title"
+    assert sanitize_filename("", fallback="../../evil") == "evil"
+    assert sanitize_filename("", fallback=None) == "download"
     assert format_duration(-90) == "Unknown"
     assert format_duration(float("nan")) == "Unknown"
     assert format_duration(float("inf")) == "Unknown"
