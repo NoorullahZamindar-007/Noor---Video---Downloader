@@ -493,6 +493,18 @@ class VideoDownloader:
             r"(http error|error) 429|429 too many requests", text
         ):
             friendly = "The service is rate-limiting requests right now. Wait a few minutes and try again."
+        # A 5xx is the service failing, not a dead or restricted link:
+        # it used to fall through to the generic "check the URL,
+        # permissions, and platform support" message, sending users
+        # re-checking a URL that was fine while the server was down.
+        # Match 5xx as an HTTP status only, like 404/429 above -- a
+        # video id can contain 503.
+        elif re.search(
+            r"(http error|error) 5\d\d\b"
+            r"|5\d\d (internal server error|bad gateway|service unavailable|gateway timeout)",
+            text,
+        ):
+            friendly = "The service returned a server error. Wait a few minutes and try again."
         # Bare "geo"/"region"/"country" substrings also match ordinary
         # words in a title or error ("geography", "country music"), so
         # an unrelated failure was reported as a region lock. Match

@@ -522,6 +522,14 @@ def test_audio_only_without_ffmpeg_fails_fast(monkeypatch, tmp_path):
         # A "429" inside a video id or URL is not an HTTP 429, same as
         # the 404 case above.
         ("ERROR: video 42912 failed: Connection reset", "Could not download this public media"),
+        # A 5xx is the service failing, not a dead link: tell the user
+        # to wait and retry instead of re-checking a URL that was fine.
+        ("ERROR: HTTP Error 503: Service Unavailable", "server error"),
+        ("ERROR: HTTP Error 500", "server error"),
+        ("502 Bad Gateway", "server error"),
+        # A "503" inside a video id is not an HTTP 503, same as the
+        # 404/429 cases.
+        ("ERROR: video 50312 failed: Connection reset", "Could not download this public media"),
         # A bare 401/403 status means the same login/protected
         # restriction as the "private"/"forbidden" keywords, but with
         # no such wording present it used to fall through to the
