@@ -207,3 +207,67 @@ def test_render_history_handles_corrupt_entries():
         "Test Video\nD:/Videos/clip.mp4\n"
         "https://www.youtube.com/watch?v=abc\n\n"
     )
+
+
+def test_show_thumbnail_refuses_huge_dimensions_before_decoding(monkeypatch):
+    # The fetch caps the compressed body at 5 MB, but a solid-colour
+    # 12000x12000 PNG is under 0.5 MB compressed and 432 MB decoded.
+    # The header size must be checked before load() decodes anything,
+    # or a hostile thumbnail URL balloons memory for a 220x124 preview.
+    from PIL import Image
+
+    class _FakeImage:
+        size = (12000, 12000)
+
+        def load(self):
+            raise AssertionError("oversized thumbnail must not be decoded")
+
+    class _Label:
+        def __init__(self):
+            self.kwargs = None
+
+        def configure(self, **kwargs):
+            self.kwargs = kwargs
+
+    monkeypatch.setattr(Image, "open", lambda _content: _FakeImage())
+    window = object.__new__(app.NoorVideoDownloaderApp)
+    window._thumbnail_token = 1
+    window.thumbnail = _Label()
+    window.thumbnail_image = None
+
+    window._show_thumbnail(1, b"not really a png")
+    assert window.thumbnail.kwargs == {"text": "Thumbnail unavailable", "image": None}
+
+
+def test_show_thumbnail_still_shows_a_normal_sized_image(monkeypatch):
+    # The dimension cap must not reject a real thumbnail (YouTube's
+    # largest is 1280x720): it is decoded and shown as before.
+    from PIL import Image
+
+    class _FakeImage:
+        size = (1280, 720)
+
+        def __init__(self):
+            self.loaded = False
+
+        def load(self):
+            self.loaded = True
+
+    class _Label:
+        def __init__(self):
+            self.kwargs = None
+
+        def configure(self, **kwargs):
+            self.kwargs = kwargs
+
+    fake = _FakeImage()
+    monkeypatch.setattr(Image, "open", lambda _content: fake)
+    monkeypatch.setattr(app.ctk, "CTkImage", lambda image, size: ("image", size))
+    window = object.__new__(app.NoorVideoDownloaderApp)
+    window._thumbnail_token = 1
+    window.thumbnail = _Label()
+    window.thumbnail_image = None
+
+    window._show_thumbnail(1, b"png bytes")
+    assert fake.loaded
+    assert window.thumbnail.kwargs == {"text": "", "image": ("image", (220, 124))}

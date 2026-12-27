@@ -21,6 +21,15 @@ from validators import (
 )
 
 
+# The thumbnail fetch caps the *compressed* body at 5 MB, but that
+# does not bound the decoded image: a solid-colour 12000x12000 PNG is
+# under 0.5 MB on the wire and 432 MB once decoded, and the preview it
+# feeds is 220x124. Refuse dimensions no real thumbnail needs before
+# decoding anything (see _show_thumbnail).
+_MAX_THUMBNAIL_DIMENSION = 8192
+_MAX_THUMBNAIL_PIXELS = 16_777_216  # 4096x4096
+
+
 def _final_url_is_public(url: str) -> bool:
     """True when a fetched URL's final address is still a public http(s) URL.
 
@@ -436,7 +445,21 @@ class NoorVideoDownloaderApp(ctk.CTk):
             from PIL import Image
 
             image = Image.open(BytesIO(content))
-            # Image.open only reads the header: a truncated or corrupt
+            # Image.open only reads the header, so the size is known
+            # before any pixel data is decoded: check it here, or a
+            # tiny compressed file with huge dimensions (the fetch's
+            # 5 MB cap does not stop one) allocates hundreds of MB in
+            # load() below just to fill a 220x124 preview.
+            width, height = image.size
+            if (
+                width <= 0
+                or height <= 0
+                or width > _MAX_THUMBNAIL_DIMENSION
+                or height > _MAX_THUMBNAIL_DIMENSION
+                or width * height > _MAX_THUMBNAIL_PIXELS
+            ):
+                raise ValueError("Thumbnail dimensions are too large.")
+            # A truncated or corrupt
             # file decodes lazily, so without this the failure surfaced
             # later, when the image was rendered, outside this try —
             # instead of showing "Thumbnail unavailable" here.
