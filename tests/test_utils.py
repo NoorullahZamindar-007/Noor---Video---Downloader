@@ -282,6 +282,35 @@ def test_get_unique_output_template_avoids_existing_files(tmp_path):
     assert template.endswith("My Video [best] (1).%(ext)s")
 
 
+def test_get_unique_output_template_avoids_directory_with_output_name(tmp_path):
+    # A directory carrying the output name is not a finished file, so
+    # the old is_file() check reused the name and yt-dlp then failed
+    # trying to write over the directory. Pick the next counter name.
+    (tmp_path / "My Video [best].mp4").mkdir()
+    _template, base = get_unique_output_template(tmp_path, "My Video", "best")
+    assert base == "My Video [best] (1)"
+
+
+def test_get_unique_output_template_avoids_symlinks_but_resumes_partials(tmp_path):
+    # A regular .part file must keep its name so continuedl can resume
+    # it, but a .part *symlink* must not: resuming would write through
+    # the link and overwrite whatever it points at outside the folder.
+    (tmp_path / "Resume Me [best].mp4.part").write_text("partial")
+    _template, base = get_unique_output_template(tmp_path, "Resume Me", "best")
+    assert base == "Resume Me [best]"
+
+    (tmp_path / "outside.txt").write_text("not a partial")
+    try:
+        (tmp_path / "Linked [best].mp4.part").symlink_to(tmp_path / "outside.txt")
+        (tmp_path / "Broken [best].mp4").symlink_to(tmp_path / "missing.txt")
+    except OSError:
+        pytest.skip("symlinks not supported here")
+    _template, base = get_unique_output_template(tmp_path, "Linked", "best")
+    assert base == "Linked [best] (1)"
+    _template, base = get_unique_output_template(tmp_path, "Broken", "best")
+    assert base == "Broken [best] (1)"
+
+
 def test_has_final_file_tolerates_unreadable_folder(tmp_path):
     # iterdir() raises OSError when the path is a file, not a folder
     # (or the folder lost its permissions): _has_final_file must treat
