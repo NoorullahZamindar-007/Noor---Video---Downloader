@@ -141,7 +141,22 @@ def _has_final_file(folder: Path, base_filename: str) -> bool:
     except OSError:
         return False
     for path in entries:
-        if path.is_file() and path.name.startswith(prefix) and not is_partial_file(path):
+        if not path.name.startswith(prefix):
+            continue
+        # A regular partial file is the one entry that must NOT block
+        # reuse: continuedl resumes it. Anything else carrying the
+        # output name does block it, even though it is not a finished
+        # file: a directory named "Title [best].mp4" made yt-dlp fail
+        # trying to write over it, and a symlink with that name (or a
+        # ".mp4.part" symlink left in the folder) would be written
+        # *through*, overwriting whatever it points at outside the
+        # download folder. is_file() alone missed both -- it is False
+        # for a directory and for a broken symlink, and True for a
+        # symlink to a file, which the partial check then waved
+        # through as resumable.
+        if path.is_symlink() or not path.is_file():
+            return True
+        if not is_partial_file(path):
             return True
     return False
 
