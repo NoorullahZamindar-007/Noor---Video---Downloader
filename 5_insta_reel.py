@@ -221,9 +221,14 @@ def download_instagram_reel(url, output_text):
         # where it was easy to lose.
         output_dir = ensure_folder(DEFAULT_DOWNLOAD_DIR)
         # Never silently overwrite a previous download with the same name.
+        # lexists(), not exists(): a broken symlink carrying the output
+        # name reports False from exists(), so open(..., "wb") below
+        # would follow it and write the reel to whatever path it points
+        # at, possibly outside the download folder. Treat the name as
+        # taken and pick the next counter name instead.
         file_name = str(output_dir / (base_name + ".mp4"))
         counter = 1
-        while os.path.exists(file_name):
+        while os.path.lexists(file_name):
             counter += 1
             file_name = str(output_dir / f"{base_name} ({counter}).mp4")
 
