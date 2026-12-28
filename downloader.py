@@ -400,10 +400,21 @@ class VideoDownloader:
             path = item.get("filepath")
             if isinstance(path, str) and path:
                 candidate = Path(path)
-                if candidate.is_file():
+                # A filepath naming a partial (".mp4.part", ".ytdl",
+                # ...) is not the finished download, even though it
+                # is a real file: returning it made the app report
+                # "Saved:" for an incomplete file. Skip it and let
+                # the folder scan below find the finished file (or
+                # fail, so the caller cleans the partial up).
+                if candidate.is_file() and not is_partial_file(candidate):
                     return candidate
         path = info.get("filepath")
-        if isinstance(path, str) and path and Path(path).is_file():
+        if (
+            isinstance(path, str)
+            and path
+            and Path(path).is_file()
+            and not is_partial_file(Path(path))
+        ):
             return Path(path)
         if quality_label == "audio-mp3":
             mp3 = output_dir / f"{base_filename}.mp3"

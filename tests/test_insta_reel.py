@@ -724,3 +724,36 @@ def test_reel_media_over_size_cap_is_refused(monkeypatch, tmp_path):
     assert "larger than 2 GB" in output.text
     assert "Reel downloaded to" not in output.text
     assert list(tmp_path.iterdir()) == []
+
+
+def test_reel_download_avoids_broken_symlink_output_name(monkeypatch, tmp_path):
+    # os.path.exists() is False for a broken symlink, so the old
+    # collision check reused "ABC123.mp4" and open(..., "wb") followed
+    # the link, writing the reel to its target outside the download
+    # folder. The name must count as taken, like an existing file.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "host_resolves_to_non_public", lambda host: False)
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    outside = tmp_path / "outside.mp4"
+    try:
+        (tmp_path / "ABC123.mp4").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks not supported here")
+    page = (
+        '{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4"}'
+    ).encode("utf-8")
+
+    def fake_get(url, **kwargs):
+        if "cdninstagram.com" in url:
+            return _FakeResponse(b"fake video bytes", content_type="video/mp4", url=url)
+        return _FakeResponse(page, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "Reel downloaded to" in output.text
+    assert (tmp_path / "ABC123 (2).mp4").read_bytes() == b"fake video bytes"
+    assert (tmp_path / "ABC123.mp4").is_symlink()
+    assert not outside.exists()

@@ -1324,3 +1324,38 @@ def test_download_non_text_title_uses_fallback_filename(monkeypatch, tmp_path, t
     )
 
     assert saved == tmp_path / "download [best].mp4"
+
+
+def test_final_path_skips_partial_filepaths_from_metadata(tmp_path):
+    # yt-dlp metadata can name a partial file (".mp4.part") in
+    # requested_downloads/filepath. That file exists, so the old
+    # is_file() check returned it and the app reported "Saved:" for
+    # an incomplete download. The finished file beside it must win;
+    # with no finished file, resolution must fail so the caller can
+    # clean the partial up instead of recording it in history.
+    partial = tmp_path / "Test Video [best].mp4.part"
+    partial.write_text("partial")
+    finished = tmp_path / "Test Video [best].mp4"
+    finished.write_text("finished")
+
+    assert VideoDownloader._final_path(
+        {"requested_downloads": [{"filepath": str(partial)}]},
+        tmp_path,
+        "Test Video [best]",
+        "best",
+    ) == finished
+    assert VideoDownloader._final_path(
+        {"filepath": str(partial)},
+        tmp_path,
+        "Test Video [best]",
+        "best",
+    ) == finished
+
+    finished.unlink()
+    with pytest.raises(RuntimeError, match="could not be found"):
+        VideoDownloader._final_path(
+            {"requested_downloads": [{"filepath": str(partial)}]},
+            tmp_path,
+            "Test Video [best]",
+            "best",
+        )
