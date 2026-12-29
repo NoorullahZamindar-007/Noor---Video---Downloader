@@ -384,6 +384,19 @@ class VideoDownloader:
     def _final_path(info: dict, output_dir: Path, base_filename: str, quality_label: str) -> Path:
         # is_file(), not exists(): a directory carrying the output
         # name was returned as the downloaded file ("Saved: <dir>").
+        def _inside_output_dir(candidate: Path) -> bool:
+            # The output template always writes inside output_dir, so
+            # a metadata filepath resolving anywhere else is not this
+            # download: returning it made the app report "Saved:" (and
+            # record history) for an unrelated pre-existing file the
+            # metadata happened to name. Resolve both sides so a
+            # symlinked download folder still matches, and a symlink
+            # inside the folder pointing out of it does not.
+            try:
+                return candidate.resolve().is_relative_to(output_dir.resolve())
+            except (OSError, RuntimeError):
+                return False
+
         requested = info.get("requested_downloads")
         # The container itself can be malformed too, not just its
         # entries: a non-list value (a number, a bool) is not iterable,
@@ -405,8 +418,14 @@ class VideoDownloader:
                 # is a real file: returning it made the app report
                 # "Saved:" for an incomplete file. Skip it and let
                 # the folder scan below find the finished file (or
-                # fail, so the caller cleans the partial up).
-                if candidate.is_file() and not is_partial_file(candidate):
+                # fail, so the caller cleans the partial up). A
+                # filepath outside the download folder is skipped
+                # the same way (see _inside_output_dir).
+                if (
+                    candidate.is_file()
+                    and not is_partial_file(candidate)
+                    and _inside_output_dir(candidate)
+                ):
                     return candidate
         path = info.get("filepath")
         if (
@@ -414,6 +433,7 @@ class VideoDownloader:
             and path
             and Path(path).is_file()
             and not is_partial_file(Path(path))
+            and _inside_output_dir(Path(path))
         ):
             return Path(path)
         if quality_label == "audio-mp3":

@@ -1359,3 +1359,49 @@ def test_final_path_skips_partial_filepaths_from_metadata(tmp_path):
             "Test Video [best]",
             "best",
         )
+
+
+def test_final_path_skips_metadata_filepaths_outside_the_download_folder(tmp_path):
+    # The output template always writes inside the download folder,
+    # so a requested_downloads/filepath naming an existing file
+    # elsewhere is not this download. It used to be returned as-is,
+    # so the app reported "Saved:" (and recorded history) for an
+    # unrelated pre-existing file the metadata happened to name.
+    # The finished file in the folder must win; with none, resolution
+    # must fail instead of claiming the outside file.
+    outside = tmp_path / "outside.mp4"
+    outside.write_text("not the download")
+    folder = tmp_path / "downloads"
+    folder.mkdir()
+    finished = folder / "Test Video [best].mp4"
+    finished.write_text("finished")
+
+    assert VideoDownloader._final_path(
+        {"requested_downloads": [{"filepath": str(outside)}]},
+        folder,
+        "Test Video [best]",
+        "best",
+    ) == finished
+    assert VideoDownloader._final_path(
+        {"filepath": str(outside)},
+        folder,
+        "Test Video [best]",
+        "best",
+    ) == finished
+    # A filepath inside the folder (even in a subfolder a
+    # postprocessor moved it to) is still honoured.
+    assert VideoDownloader._final_path(
+        {"filepath": str(finished)},
+        folder,
+        "Test Video [best]",
+        "best",
+    ) == finished
+
+    finished.unlink()
+    with pytest.raises(RuntimeError, match="could not be found"):
+        VideoDownloader._final_path(
+            {"requested_downloads": [{"filepath": str(outside)}]},
+            folder,
+            "Test Video [best]",
+            "best",
+        )
