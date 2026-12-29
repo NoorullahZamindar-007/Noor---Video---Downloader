@@ -190,13 +190,28 @@ def ensure_folder(path: str | Path) -> Path:
     return folder
 
 
+# Settings are a handful of keys and history is capped at 100
+# entries, so a JSON file beyond a few MiB is not one this app wrote
+# (a hand-edit gone wrong, another file copied over it). read_json
+# used to pull it whole into memory at startup before any shape
+# check could apply; oversized falls back like a corrupt file.
+_MAX_JSON_FILE_BYTES = 5 * 1024 * 1024
+
+
 def read_json(path: Path, fallback: Any) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        # Read one byte past the cap so an oversized file is detected
+        # without reading it whole (a stat-then-read check would race
+        # a file still being written or replaced).
+        with path.open("rb") as stream:
+            payload = stream.read(_MAX_JSON_FILE_BYTES + 1)
+        if len(payload) > _MAX_JSON_FILE_BYTES:
+            return fallback
+        return json.loads(payload.decode("utf-8"))
     except (OSError, ValueError, RecursionError):
         # ValueError covers both malformed JSON (JSONDecodeError) and a
         # file that is not valid UTF-8 at all (UnicodeDecodeError, raised
-        # by read_text before json.loads runs): either used to escape
+        # by decode before json.loads runs): either used to escape
         # here, so a settings/history file with garbage bytes crashed
         # the app at startup instead of falling back to defaults.
         # RecursionError is the deeply-nested case ("[[[[...]]]]"):
