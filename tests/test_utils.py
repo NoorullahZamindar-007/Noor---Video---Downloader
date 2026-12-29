@@ -166,6 +166,23 @@ def test_read_json_falls_back_on_deeply_nested_json(tmp_path):
     assert read_json(target, {"fallback": True}) == {"fallback": True}
 
 
+def test_read_json_falls_back_on_oversized_file(tmp_path, monkeypatch):
+    # Settings are a handful of keys and history is capped at 100
+    # entries, so a multi-MiB settings/history file is not one this
+    # app wrote. read_json used to pull it whole into memory at
+    # startup before any shape check could apply; oversized must
+    # fall back to defaults like a corrupt file, while a file at
+    # exactly the cap still loads.
+    import utils
+
+    monkeypatch.setattr(utils, "_MAX_JSON_FILE_BYTES", 64)
+    target = tmp_path / "history.json"
+    target.write_text('{"pad": "' + "x" * 100 + '"}', encoding="utf-8")
+    assert read_json(target, {"fallback": True}) == {"fallback": True}
+    target.write_text('{"a": 1}', encoding="utf-8")
+    assert read_json(target, {"fallback": True}) == {"a": 1}
+
+
 def test_write_json_tolerates_unwritable_location(tmp_path):
     # When the settings/history folder cannot be created (here its
     # parent path is a file), write_json used to raise out of the UI
