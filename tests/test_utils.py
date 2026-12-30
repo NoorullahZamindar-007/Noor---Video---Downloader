@@ -156,6 +156,21 @@ def test_read_json_falls_back_on_non_utf8_bytes(tmp_path):
     assert read_json(target, {"fallback": True}) == {"fallback": True}
 
 
+def test_read_json_accepts_utf8_bom(tmp_path):
+    # Settings/history are hand-editable, and Windows editors
+    # (Notepad, PowerShell Out-File) save UTF-8 with a byte-order
+    # mark. The BOM used to survive a plain utf-8 decode as a leading
+    # U+FEFF, json.loads rejected it, and read_json fell back to
+    # defaults -- silently resetting settings and history after a
+    # hand-edit that changed nothing else.
+    target = tmp_path / "settings.json"
+    target.write_bytes(b'\xef\xbb\xbf{"quality": "720p"}')
+    assert read_json(target, {"fallback": True}) == {"quality": "720p"}
+    # A BOM does not rescue genuinely invalid content.
+    target.write_bytes(b"\xef\xbb\xbfnot json")
+    assert read_json(target, {"fallback": True}) == {"fallback": True}
+
+
 def test_read_json_falls_back_on_deeply_nested_json(tmp_path):
     # "[[[[...]]]]" is syntactically valid JSON, but json.loads
     # recurses per nesting level, so a deeply nested settings/history

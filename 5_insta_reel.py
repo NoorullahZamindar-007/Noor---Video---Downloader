@@ -86,13 +86,19 @@ def _extract_playable_url(page_text: str) -> str | None:
     # old pattern required the colon to touch the key and the quote,
     # and a spaced embed returned None ("Cannot find video URL") even
     # though the URL was right there in the page.
-    match = re.search(r'"playable_url"\s*:\s*"((?:\\.|[^"\\])*)"', page_text)
-    if not match:
-        return None
-    try:
-        return json.loads(f'"{match.group(1)}"')
-    except json.JSONDecodeError:
-        return match.group(1).replace("\\u0026", "&")
+    # A page embed can carry several playable_url keys (other media
+    # objects around the reel), and an early one can be an empty
+    # string: returning it made the caller report "Cannot find video
+    # URL" even though a usable URL sat later in the same page. Take
+    # the first non-blank value instead of the first match.
+    for match in re.finditer(r'"playable_url"\s*:\s*"((?:\\.|[^"\\])*)"', page_text):
+        try:
+            value = json.loads(f'"{match.group(1)}"')
+        except json.JSONDecodeError:
+            value = match.group(1).replace("\\u0026", "&")
+        if value.strip():
+            return value.strip()
+    return None
 
 
 # ------------------ Functions ------------------

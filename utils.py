@@ -207,7 +207,15 @@ def read_json(path: Path, fallback: Any) -> Any:
             payload = stream.read(_MAX_JSON_FILE_BYTES + 1)
         if len(payload) > _MAX_JSON_FILE_BYTES:
             return fallback
-        return json.loads(payload.decode("utf-8"))
+        # utf-8-sig, not utf-8: settings/history are hand-editable, and
+        # Windows editors (Notepad, PowerShell Out-File) save UTF-8
+        # with a byte-order mark. Plain utf-8 keeps the BOM as a
+        # leading U+FEFF, json.loads rejects it, and the file fell
+        # back to defaults -- silently resetting the user's settings
+        # and download history after a hand-edit. utf-8-sig strips a
+        # BOM when present and decodes plain UTF-8 unchanged; invalid
+        # bytes still raise UnicodeDecodeError into the fallback.
+        return json.loads(payload.decode("utf-8-sig"))
     except (OSError, ValueError, RecursionError):
         # ValueError covers both malformed JSON (JSONDecodeError) and a
         # file that is not valid UTF-8 at all (UnicodeDecodeError, raised

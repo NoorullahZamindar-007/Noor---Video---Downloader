@@ -140,6 +140,22 @@ def test_extract_playable_url_allows_whitespace_around_colon():
     )
 
 
+def test_extract_playable_url_skips_blank_first_match():
+    # A page embed can carry several playable_url keys, and an early
+    # one can be empty: returning it made the caller report "Cannot
+    # find video URL" even though a usable URL sat later in the page.
+    page = (
+        '{"playable_url":"","other":{"playable_url":'
+        '"https://scontent.cdninstagram.com/v/a.mp4"}}'
+    )
+    assert (
+        reel._extract_playable_url(page)
+        == "https://scontent.cdninstagram.com/v/a.mp4"
+    )
+    # Blank-only matches are still no video at all.
+    assert reel._extract_playable_url('{"playable_url":"  "}') is None
+
+
 class _FakeOutput:
     """Stand-in for the Tk text widget: records what the downloader shows."""
 
