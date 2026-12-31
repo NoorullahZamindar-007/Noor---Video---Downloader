@@ -773,3 +773,40 @@ def test_reel_download_avoids_broken_symlink_output_name(monkeypatch, tmp_path):
     assert (tmp_path / "ABC123 (2).mp4").read_bytes() == b"fake video bytes"
     assert (tmp_path / "ABC123.mp4").is_symlink()
     assert not outside.exists()
+
+
+def test_reel_skips_unusable_first_playable_url_for_a_valid_later_one(monkeypatch, tmp_path):
+    # A page embed can carry several playable_url keys, and an early
+    # non-blank one can still be unusable (an http:// link, a non-CDN
+    # host from another media object): the caller validated only the
+    # first value and refused the whole page as "not a valid
+    # Instagram media URL" even though the reel's own CDN link sat
+    # later in the same page. Walk every candidate instead.
+    monkeypatch.setattr(reel, "resolve_host_status", lambda host: "public")
+    monkeypatch.setattr(reel, "host_resolves_to_non_public", lambda host: False)
+    monkeypatch.setattr(reel, "DEFAULT_DOWNLOAD_DIR", tmp_path)
+    page = (
+        '{"playable_url":"http://scontent.cdninstagram.com/v/old.mp4",'
+        '"other":{"playable_url":"https://evil.example/v/a.mp4"},'
+        '"reel":{"playable_url":"https://scontent.cdninstagram.com/v/a.mp4"}}'
+    ).encode("utf-8")
+    fetched = []
+
+    def fake_get(url, **kwargs):
+        fetched.append(url)
+        if "cdninstagram.com" in url:
+            return _FakeResponse(b"fake video bytes", content_type="video/mp4", url=url)
+        return _FakeResponse(page, url=url)
+
+    monkeypatch.setattr(reel.requests, "get", fake_get)
+    output = _FakeOutput()
+
+    reel.download_instagram_reel("https://www.instagram.com/reel/ABC123/", output)
+
+    assert "Reel downloaded to" in output.text
+    assert (tmp_path / "ABC123.mp4").read_bytes() == b"fake video bytes"
+    # The unusable candidates were never fetched.
+    assert fetched == [
+        "https://www.instagram.com/reel/ABC123/",
+        "https://scontent.cdninstagram.com/v/a.mp4",
+    ]
