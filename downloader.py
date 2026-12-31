@@ -79,7 +79,13 @@ def _metadata_text(value) -> str:
     if isinstance(value, str):
         return value.strip()
     if isinstance(value, int) or (isinstance(value, float) and math.isfinite(value)):
-        return str(value)
+        # Bound the magnitude before str(): an int with more than
+        # 4300 digits raises ValueError on str() (Python's
+        # int-to-string limit), which crashed get_info()/download()
+        # instead of falling back like other unusable titles, and
+        # str(1e308) displayed "1e+308" as the title. No real title
+        # or uploader is a number anywhere near 10**18.
+        return str(value) if abs(value) < 10**18 else ""
     return ""
 
 

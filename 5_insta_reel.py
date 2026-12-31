@@ -72,8 +72,8 @@ def _is_instagram_reel_url(url: str) -> bool:
     )
 
 
-def _extract_playable_url(page_text: str) -> str | None:
-    """Pull the reel's playable_url out of the page JSON, or None.
+def _extract_playable_urls(page_text: str) -> list[str]:
+    """Pull every non-blank playable_url out of the page JSON, in order.
 
     The value is a JSON string literal, so it can contain escaped
     quotes and slashes (\\" \\/ \\u0026): the old [^"]+ pattern stopped
@@ -89,16 +89,27 @@ def _extract_playable_url(page_text: str) -> str | None:
     # A page embed can carry several playable_url keys (other media
     # objects around the reel), and an early one can be an empty
     # string: returning it made the caller report "Cannot find video
-    # URL" even though a usable URL sat later in the same page. Take
-    # the first non-blank value instead of the first match.
+    # URL" even though a usable URL sat later in the same page. Skip
+    # blank values, and hand the caller every candidate: an early
+    # non-blank value can still be unusable (an http:// link, a
+    # non-CDN host from another media object), and the caller now
+    # walks the list for the first one that passes its checks
+    # instead of refusing the whole page on the first value.
+    urls: list[str] = []
     for match in re.finditer(r'"playable_url"\s*:\s*"((?:\\.|[^"\\])*)"', page_text):
         try:
             value = json.loads(f'"{match.group(1)}"')
         except json.JSONDecodeError:
             value = match.group(1).replace("\\u0026", "&")
         if value.strip():
-            return value.strip()
-    return None
+            urls.append(value.strip())
+    return urls
+
+
+def _extract_playable_url(page_text: str) -> str | None:
+    """The first non-blank playable_url in the page, or None."""
+    urls = _extract_playable_urls(page_text)
+    return urls[0] if urls else None
 
 
 # ------------------ Functions ------------------
@@ -177,30 +188,42 @@ def download_instagram_reel(url, output_text):
                     return
                 chunks.append(chunk)
         page_text = b"".join(chunks).decode("utf-8", errors="replace")
-        video_url = _extract_playable_url(page_text)
-        if not video_url:
+        candidates = _extract_playable_urls(page_text)
+        if not candidates:
             output_text.insert(tk.END, "❌ Cannot find video URL. Possibly private or removed.\n")
             return
-        # The extracted URL comes straight from page JSON: validate it
-        # like the main app validates thumbnails. A lookalike page
-        # could point it at a private/LAN address or an arbitrary host,
-        # and the body used to be written to disk unbounded.
-        try:
-            video_host = (urlparse(video_url).hostname or "").lower()
-        except ValueError:
-            # A malformed bracketed host ("https://[::1/video") makes
-            # urlparse raise instead of returning a host: without this
-            # it escaped to the generic "Error: Invalid IPv6 URL"
-            # message instead of the clean "not a valid Instagram
-            # media URL" refusal below.
-            output_text.insert(tk.END, "❌ The video link in this page is not a valid Instagram media URL.\n")
-            return
-        if (
-            not validate_url(video_url)[0]
-            or not video_url.lower().startswith("https://")
-            or host_resolves_to_non_public(video_host)
-            or not _is_instagram_media_host(video_host)
-        ):
+        # The extracted URLs come straight from page JSON: validate
+        # each like the main app validates thumbnails. A lookalike
+        # page could point one at a private/LAN address or an
+        # arbitrary host, and the body used to be written to disk
+        # unbounded. Walk every candidate, not just the first: an
+        # early playable_url from another media object can be an
+        # http:// link or a non-CDN host while the reel's own usable
+        # CDN link sits later in the page — refusing on the first
+        # value reported "not a valid Instagram media URL" for a reel
+        # that was right there. The cheap checks (shape, https, CDN
+        # host) run before the DNS check, so an arbitrary host in
+        # the page never even gets a lookup.
+        video_url = None
+        for candidate in candidates:
+            try:
+                candidate_host = (urlparse(candidate).hostname or "").lower()
+            except ValueError:
+                # A malformed bracketed host ("https://[::1/video")
+                # makes urlparse raise instead of returning a host:
+                # skip that candidate like any other unusable one
+                # instead of escaping to the generic "Error: Invalid
+                # IPv6 URL" message.
+                continue
+            if (
+                validate_url(candidate)[0]
+                and candidate.lower().startswith("https://")
+                and _is_instagram_media_host(candidate_host)
+                and not host_resolves_to_non_public(candidate_host)
+            ):
+                video_url = candidate
+                break
+        if video_url is None:
             output_text.insert(tk.END, "❌ The video link in this page is not a valid Instagram media URL.\n")
             return
         # Extract the reel shortcode robustly: url.split("/")[-2] breaks when
