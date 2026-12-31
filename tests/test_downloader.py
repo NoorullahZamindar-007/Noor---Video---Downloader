@@ -1405,3 +1405,15 @@ def test_final_path_skips_metadata_filepaths_outside_the_download_folder(tmp_pat
             "Test Video [best]",
             "best",
         )
+
+
+def test_metadata_text_absurdly_large_numbers_fall_back():
+    # str() of an int with more than 4300 digits raises ValueError
+    # (Python's int-to-string limit): a title/uploader reported as
+    # such an int crashed get_info()/download() instead of falling
+    # back like other unusable metadata, and str(1e308) displayed
+    # "1e+308" as the title. A normal numeric title still counts.
+    assert downloader_module._metadata_text(10**5000) == ""
+    assert downloader_module._metadata_text(1e308) == ""
+    assert downloader_module._metadata_text(12345) == "12345"
+    assert downloader_module._metadata_text(0) == "0"

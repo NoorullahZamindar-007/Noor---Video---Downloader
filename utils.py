@@ -33,7 +33,14 @@ def sanitize_filename(title: str, fallback: str = "download") -> str:
         if value is None:
             value = ""
         elif not isinstance(value, str):
-            value = str(value)
+            # str() itself can fail: an int with more than 4300
+            # digits raises ValueError (Python's int-to-string
+            # limit), which crashed here instead of falling back
+            # like a title that cleans to nothing.
+            try:
+                value = str(value)
+            except ValueError:
+                value = ""
         return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", value).strip(" ._")
 
     # The fallback must go through the same cleaning as the title: it

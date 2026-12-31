@@ -632,3 +632,13 @@ def test_module_main_block_runs_as_a_script():
 
     module = Path(__file__).resolve().parent.parent / "utils.py"
     runpy.run_path(str(module), run_name="__main__")
+
+
+def test_sanitize_filename_huge_int_falls_back_instead_of_crashing():
+    # str() of an int with more than 4300 digits raises ValueError
+    # (Python's int-to-string limit): a numeric title that large
+    # crashed sanitize_filename instead of falling back like a title
+    # that cleans to nothing.
+    assert sanitize_filename(10**5000) == "download"
+    assert sanitize_filename("", fallback=10**5000) == "download"
+    assert sanitize_filename(12345) == "12345"
