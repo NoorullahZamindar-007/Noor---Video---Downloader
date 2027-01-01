@@ -70,6 +70,12 @@ def test_format_duration():
     assert format_duration(90) == "1:30"
     assert format_duration(0) == "Unknown"
     assert format_duration(None) == "Unknown"
+    # An absurd magnitude rendered as a hundreds-of-characters
+    # "duration", and one past Python's 4300-digit int-to-string
+    # limit crashed the f-string with ValueError instead of
+    # reporting "Unknown" like other unusable values.
+    assert format_duration(10**400) == "Unknown"
+    assert format_duration(10**5000) == "Unknown"
 
 
 def test_format_bytes():
@@ -103,6 +109,8 @@ def test_format_bytes():
 def test_format_eta():
     assert format_eta(-10) == "-"
     assert format_eta(90) == "1:30"
+    # Inherits format_duration's magnitude bound (and its crash).
+    assert format_eta(10**5000) == "-"
 
 
 def test_format_helpers_reject_bool_values():

@@ -299,6 +299,27 @@ def test_simple_formats_sanitises_height_and_ext_and_skips_storyboards():
     assert labels == ["720p mp4", "webm", "mkv", "360p", "240p mp4"]
 
 
+def test_simple_formats_bounds_absurd_height_and_ext():
+    # An absurd height rendered as a hundreds-of-digits label, and one
+    # past Python's 4300-digit int-to-string limit crashed the label
+    # f-string, failing the whole info fetch. An unbounded or
+    # whitespace-carrying ext likewise produced a megabyte-long (or
+    # multi-line) quality label. Both fall back like other unusable
+    # fields; a real format is unaffected.
+    labels = VideoDownloader._simple_formats(
+        {
+            "formats": [
+                {"height": 10**5000, "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a"},
+                {"height": 720, "ext": "x" * 100_000, "vcodec": "avc1", "acodec": "mp4a"},
+                {"height": 480, "ext": "mp4\ninjected", "vcodec": "avc1", "acodec": "mp4a"},
+                {"height": 1080, "ext": "webm", "vcodec": "vp9", "acodec": "opus"},
+            ]
+        }
+    )
+
+    assert labels == ["mp4", "720p", "480p", "1080p webm"]
+
+
 def test_simple_formats_returns_empty_for_non_list_formats():
     # A non-list "formats" value (a dict, a string) used to crash the
     # same loop; an empty quality list is the right fallback.
