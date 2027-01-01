@@ -306,7 +306,13 @@ def format_duration(seconds: int | float | None) -> str:
         total = int(seconds) if seconds is not None else 0
     except (TypeError, ValueError, OverflowError):
         return "Unknown"
-    if total <= 0:
+    # Bound the magnitude like the other metadata guards: an absurd
+    # duration (10**400) rendered as a 403-character "duration", and
+    # one past Python's 4300-digit int-to-string limit crashed the
+    # f-string below with ValueError instead of reporting "Unknown"
+    # (format_eta inherited the crash). No real media or ETA is
+    # anywhere near 10**18 seconds.
+    if total <= 0 or total >= 10**18:
         return "Unknown"
     minutes, sec = divmod(total, 60)
     hours, minutes = divmod(minutes, 60)

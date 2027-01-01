@@ -371,13 +371,28 @@ class VideoDownloader:
             # pixels (an integral float still counts).
             if isinstance(height, float) and height.is_integer():
                 height = int(height)
-            if isinstance(height, bool) or not isinstance(height, int) or height <= 0:
+            # Bound the magnitude too: an absurd height rendered as a
+            # hundreds-of-digits label, and one past Python's
+            # 4300-digit int-to-string limit crashed the label
+            # f-string below, failing the whole info fetch. No real
+            # format is anywhere near 100000 pixels tall.
+            if (
+                isinstance(height, bool)
+                or not isinstance(height, int)
+                or height <= 0
+                or height > 100_000
+            ):
                 height = None
             # yt-dlp does not guarantee "ext" on every format; a missing
             # extension previously produced labels like "720p None", and
-            # a non-string one produced "720p 123".
+            # a non-string one produced "720p 123". A real extension is
+            # a short alphanumeric token: an unbounded or
+            # whitespace/control-carrying value produced a
+            # megabyte-long (or multi-line) quality label in the UI.
             ext = item.get("ext")
             ext = ext.strip() if isinstance(ext, str) else ""
+            if len(ext) > 16 or not ext.isalnum():
+                ext = ""
             label = f"{height}p {ext}".strip() if height else ext
             if vcodec == "none" and acodec != "none":
                 label = f"audio {ext}".strip() or "audio"
