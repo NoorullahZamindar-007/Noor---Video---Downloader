@@ -1438,3 +1438,47 @@ def test_metadata_text_absurdly_large_numbers_fall_back():
     assert downloader_module._metadata_text(1e308) == ""
     assert downloader_module._metadata_text(12345) == "12345"
     assert downloader_module._metadata_text(0) == "0"
+
+
+def test_final_path_skips_output_symlinks_pointing_outside_the_folder(tmp_path):
+    # The metadata-filepath check above rejects files outside the
+    # download folder, but the folder scan, the audio-mp3 shortcut,
+    # and the extensionless fallback only checked is_file() -- which
+    # follows symlinks. A symlink carrying the output name but
+    # pointing outside the folder was returned as the download, so
+    # the app reported "Saved:" (and recorded history) for an
+    # unrelated file outside the folder. A symlink that resolves
+    # inside the folder is still a real download and is honoured.
+    outside = tmp_path / "outside.mp4"
+    outside.write_text("not the download")
+    folder = tmp_path / "downloads"
+    folder.mkdir()
+
+    (folder / "Test Video [best].mp4").symlink_to(outside)
+    with pytest.raises(RuntimeError, match="could not be found"):
+        VideoDownloader._final_path({}, folder, "Test Video [best]", "best")
+
+    (folder / "Song [audio-mp3].mp3").symlink_to(outside)
+    with pytest.raises(RuntimeError, match="could not be found"):
+        VideoDownloader._final_path({}, folder, "Song [audio-mp3]", "audio-mp3")
+
+    (folder / "Plain [best]").symlink_to(outside)
+    with pytest.raises(RuntimeError, match="could not be found"):
+        VideoDownloader._final_path({}, folder, "Plain [best]", "best")
+
+    inside = folder / "real.mp4"
+    inside.write_text("finished")
+    link = folder / "Linked [best].mp4"
+    link.symlink_to(inside)
+    assert VideoDownloader._final_path({}, folder, "Linked [best]", "best") == link
+
+
+def test_metadata_text_bounds_absurdly_long_titles():
+    # A megabyte-long "title" from broken or hostile metadata was
+    # returned whole: shown in the preview label and recorded whole
+    # in the history entry, pushing history.json past its load-time
+    # size cap so the next start silently reset the whole history.
+    # Bound it like the numeric magnitudes above; a normal long
+    # title is untouched.
+    assert downloader_module._metadata_text("x" * 100_000) == "x" * 500
+    assert downloader_module._metadata_text("  A Real Title  ") == "A Real Title"

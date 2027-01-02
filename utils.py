@@ -335,6 +335,13 @@ def format_bytes(value: int | float | None) -> str:
         return "-"
     if size <= 0 or size != size or size == float("inf"):
         return "-"
+    # Bound the magnitude like format_duration: the unit loop ends
+    # at PB, so an absurd size/speed from broken metadata (1e308)
+    # rendered as a 298-character "888... PB" label in the progress
+    # line instead of "-". No real file or transfer rate is
+    # anywhere near 10**18 bytes (about 900 PB).
+    if size >= 10**18:
+        return "-"
     units = ("B", "KB", "MB", "GB", "TB", "PB")
     for index, unit in enumerate(units):
         if size < 1024 or unit == "PB":
