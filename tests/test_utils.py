@@ -650,3 +650,15 @@ def test_sanitize_filename_huge_int_falls_back_instead_of_crashing():
     assert sanitize_filename(10**5000) == "download"
     assert sanitize_filename("", fallback=10**5000) == "download"
     assert sanitize_filename(12345) == "12345"
+
+
+def test_format_bytes_bounds_absurd_magnitudes():
+    # The unit loop ends at PB, so an absurd size/speed from broken
+    # metadata rendered as a hundreds-of-characters label
+    # (format_bytes(1e308) was 298 characters ending in "PB") in the
+    # progress line instead of "-". format_duration already bounds
+    # its magnitude the same way; a petabyte-scale size still
+    # renders.
+    assert format_bytes(1e308) == "-"
+    assert format_bytes(10**18) == "-"
+    assert format_bytes(1024**5 * 2) == "2.0 PB"

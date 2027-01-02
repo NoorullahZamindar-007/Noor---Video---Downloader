@@ -77,7 +77,13 @@ def _metadata_text(value) -> str:
     if isinstance(value, bool) or value is None:
         return ""
     if isinstance(value, str):
-        return value.strip()
+        # Bound the length too: a megabyte-long "title" from broken
+        # or hostile metadata was shown whole in the preview label
+        # and recorded whole in the history entry, pushing
+        # history.json past its load-time size cap so the next
+        # start silently reset the whole history. No real title or
+        # uploader is anywhere near 500 characters.
+        return value.strip()[:500].strip()
     if isinstance(value, int) or (isinstance(value, float) and math.isfinite(value)):
         # Bound the magnitude before str(): an int with more than
         # 4300 digits raises ValueError on str() (Python's
@@ -459,7 +465,14 @@ class VideoDownloader:
             return Path(path)
         if quality_label == "audio-mp3":
             mp3 = output_dir / f"{base_filename}.mp3"
-            if mp3.is_file():
+            # _inside_output_dir here and in the scan/fallback below,
+            # not just for metadata filepaths: a symlink carrying the
+            # output name but pointing outside the download folder
+            # passed is_file() and was returned as the download, so
+            # the app reported "Saved:" (and recorded history) for an
+            # unrelated file outside the folder -- the same trap the
+            # metadata check above already closes.
+            if mp3.is_file() and _inside_output_dir(mp3):
                 return mp3
         prefix = f"{base_filename}."
         try:
@@ -475,7 +488,10 @@ class VideoDownloader:
         matches = [
             path
             for path in entries
-            if path.is_file() and path.name.startswith(prefix) and not is_partial_file(path)
+            if path.is_file()
+            and path.name.startswith(prefix)
+            and not is_partial_file(path)
+            and _inside_output_dir(path)
         ]
         if matches:
             # Alphabetical order used to win here, so a sidecar file
@@ -503,7 +519,7 @@ class VideoDownloader:
         # and log a history entry for a file that does not exist, so
         # fail loudly instead of claiming a success the user cannot open.
         fallback = output_dir / base_filename
-        if fallback.is_file():
+        if fallback.is_file() and _inside_output_dir(fallback):
             return fallback
         raise RuntimeError(
             "Download finished but the output file could not be found in "
